@@ -1,5 +1,5 @@
 import { boolean, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
-import type { OpeningHours } from '#shared/store-hours'
+import type { OpeningHours } from '../../../shared/store-hours'
 
 export const orgRole = pgEnum('org_role', ['OWNER'])
 export const storeRole = pgEnum('store_role', ['OWNER', 'STAFF'])
