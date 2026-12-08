@@ -1,5 +1,5 @@
 {
-  "id": "14bbbdf0-3ab0-408d-9c63-099382bca34a",
+  "id": "3d9e4bdb-4b81-4c55-9dab-19c3678c5cea",
   "prevId": "3b107619-5c73-4d5a-9e71-41ae2417fb97",
   "version": "7",
   "dialect": "postgresql",
@@ -683,6 +683,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "image_key": {
+          "name": "image_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -3582,54 +3588,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.payment_job_runs": {
-      "name": "payment_job_runs",
-      "schema": "",
-      "columns": {
-        "job": {
-          "name": "job",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_started_at": {
-          "name": "last_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_succeeded_at": {
-          "name": "last_succeeded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "payment_job_runs_job_check": {
-          "name": "payment_job_runs_job_check",
-          "value": "\"payment_job_runs\".\"job\" in ('expire', 'reconcile')"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.reconcile_checkpoints": {
