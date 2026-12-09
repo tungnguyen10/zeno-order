@@ -107,3 +107,19 @@ export const deliveryZones = pgTable('delivery_zones', {
   check('delivery_zones_fee_nonneg', sql`${t.feeVnd} >= 0`),
   index('delivery_zones_store_idx').on(t.storeId, t.position),
 ])
+
+export const deliveryZoneWards = pgTable('delivery_zone_wards', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  zoneId: uuid('zone_id').notNull(),
+  wardCode: text('ward_code').notNull(),
+  // Bản chụp tên lúc chọn; không phụ thuộc dữ liệu hành chính đổi về sau.
+  wardName: text('ward_name').notNull(),
+  ...timestamps,
+}, t => [
+  unique('delivery_zone_wards_store_ward_uq').on(t.storeId, t.wardCode),
+  foreignKey({ name: 'delivery_zone_wards_store_fk', columns: [t.orgId, t.storeId], foreignColumns: [stores.orgId, stores.id] }).onDelete('cascade'),
+  foreignKey({ name: 'delivery_zone_wards_zone_fk', columns: [t.storeId, t.zoneId], foreignColumns: [deliveryZones.storeId, deliveryZones.id] }).onDelete('cascade'),
+  index('delivery_zone_wards_zone_idx').on(t.zoneId),
+])

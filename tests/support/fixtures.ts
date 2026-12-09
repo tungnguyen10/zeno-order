@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { getDb } from '../../server/db/client'
-import { categories, deliveryZones, organizationMembers, organizations, productOptionGroups, productOptionValues, products, storeMembers, storeTables, stores, userProfiles } from '../../server/db/schema'
+import { categories, deliveryZones, deliveryZoneWards, organizationMembers, organizations, productOptionGroups, productOptionValues, products, storeMembers, storeTables, stores, userProfiles } from '../../server/db/schema'
 import { generateToken, hashToken } from '../../server/utils/tokens'
 
 const shortId = () => randomUUID().slice(0, 8)
@@ -153,4 +153,14 @@ export async function createZone(
     })
     .returning()
   return row!
+}
+
+export async function addZoneWards(store: StoreRef, zoneId: string, wards: { code: string, name: string }[]) {
+  await getDb().insert(deliveryZoneWards).values(wards.map(ward => ({
+    orgId: store.orgId,
+    storeId: store.id,
+    zoneId,
+    wardCode: ward.code,
+    wardName: ward.name,
+  })))
 }

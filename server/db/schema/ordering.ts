@@ -26,6 +26,8 @@ export const orders = pgTable('orders', {
   customerPhone: text('customer_phone'),
   deliveryZoneId: uuid('delivery_zone_id'),
   deliveryZoneName: text('delivery_zone_name'),
+  deliveryWardCode: text('delivery_ward_code'),
+  deliveryWardName: text('delivery_ward_name'),
   addressSnapshot: text('address_snapshot'),
   notes: text('notes'),
   subtotalVnd: vnd('subtotal_vnd'),
