@@ -20,4 +20,21 @@ describe('delivery zone schemas', () => {
     expect(updateZoneInputSchema.safeParse({}).success).toBe(false)
     expect(updateZoneInputSchema.safeParse({ active: false }).success).toBe(true)
   })
+  it('create accepts wardCodes without a name', () => {
+    expect(createZoneInputSchema.parse({ feeVnd: 15000, wardCodes: ['26743'] })).toEqual({ feeVnd: 15000, wardCodes: ['26743'] })
+  })
+  it('create needs a name or at least one ward', () => {
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000 }).success).toBe(false)
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000, wardCodes: [] }).success).toBe(false)
+  })
+  it('rejects duplicate, malformed and oversized wardCodes', () => {
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000, wardCodes: ['26743', '26743'] }).success).toBe(false)
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000, wardCodes: ['abc'] }).success).toBe(false)
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000, wardCodes: Array.from({ length: 201 }, (_, i) => String(i + 1)) }).success).toBe(false)
+    expect(createZoneInputSchema.safeParse({ feeVnd: 1000, wardCodes: Array.from({ length: 200 }, (_, i) => String(i + 1)) }).success).toBe(true)
+  })
+  it('update accepts wardCodes alone, including an empty list', () => {
+    expect(updateZoneInputSchema.safeParse({ wardCodes: ['26743'] }).success).toBe(true)
+    expect(updateZoneInputSchema.safeParse({ wardCodes: [] }).success).toBe(true)
+  })
 })
