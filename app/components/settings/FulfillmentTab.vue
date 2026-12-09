@@ -151,8 +151,16 @@ async function setZoneActive(zone: DeliveryZoneDTO, active: boolean) {
       </div>
     </ZCard>
 
-    <ZCard title="Khu vực giao hàng" description="Phí giao tính theo khu vực. Khách chọn khu vực rồi nhập địa chỉ chi tiết." padding="lg">
+    <ZCard title="Khu vực giao hàng" description="Mỗi khu vực là một vùng quán giao tới (ví dụ: Quận 1, Phường Bến Nghé) với một mức phí giao cố định. Khi đặt giao hàng, khách chọn khu vực, phí giao được cộng vào đơn, rồi khách nhập địa chỉ cụ thể." padding="lg">
       <div class="flex flex-col gap-4">
+        <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted">
+          <li>Chỉ khu vực đang bật “Đang giao” mới hiện cho khách chọn.</li>
+          <li>Nhập phí 0 nếu giao miễn phí cho khu vực đó.</li>
+          <li>Muốn tạm ngưng giao một khu vực, tắt “Đang giao” thay vì đổi tên.</li>
+        </ul>
+
+        <ZAlert v-if="!modes.deliveryEnabled" color="info" title="Giao hàng đang tắt — khu vực chỉ áp dụng khi bạn bật Giao hàng ở trên." />
+
         <ZAlert v-if="modes.deliveryEnabled && zonesStatus === 'success' && !hasActiveZone" color="warning" title="Chưa có khu vực giao đang bật — khách chưa chọn được Giao hàng." />
 
         <ZAlert v-if="zonesStatus === 'error'" color="error" title="Không tải được khu vực giao">
