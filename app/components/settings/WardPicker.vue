@@ -8,8 +8,13 @@ const selected = defineModel<string[]>({ required: true })
 
 const PROVINCE_KEY = 'zeno-ward-province'
 const provinces = listProvinces()
+const provinceItems = provinces.map(item => ({ label: item.name, value: item.code }))
 const firstSelectedProvince = selected.value[0] ? findWard(selected.value[0])?.provinceCode : undefined
 const province = ref(props.initialProvince ?? firstSelectedProvince ?? provinces[0]!.code)
+const provinceModel = computed<string | undefined>({
+  get: () => province.value,
+  set: (code) => { if (code) province.value = code },
+})
 const query = ref('')
 
 // Đọc ở onMounted để SSR và client render giống nhau.
@@ -42,15 +47,14 @@ function isDisabled(code: string): boolean {
 
 <template>
   <div class="flex flex-col gap-3">
-    <select
-      v-model="province"
+    <ZSearchSelect
+      v-model="provinceModel"
       aria-label="Tỉnh/Thành phố"
-      class="min-h-12 w-full rounded-md bg-(--zeno-surface-inset) px-3.5 text-base text-default shadow-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      <option v-for="item in provinces" :key="item.code" :value="item.code">
-        {{ item.name }}
-      </option>
-    </select>
+      size="lg"
+      placeholder="Chọn tỉnh/thành phố"
+      search-placeholder="Tìm tỉnh/thành phố…"
+      :items="provinceItems"
+    />
 
     <ZInput v-model="query" type="search" icon="i-lucide-search" aria-label="Tìm phường/xã" placeholder="Tìm phường/xã" autocomplete="off" />
 

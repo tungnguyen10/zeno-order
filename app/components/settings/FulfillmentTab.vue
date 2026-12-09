@@ -32,8 +32,8 @@ const modeRows: { key: ModeKey, label: string, description: string }[] = [
 const zones = ref<DeliveryZoneDTO[]>([])
 const zonesStatus = ref<'pending' | 'success' | 'error'>('pending')
 const drafts = reactive<Record<string, { name: string, fee: string }>>({})
-const newZone = reactive({ name: '', fee: '', wardCodes: [] as string[] })
-const zoneErrors = reactive({ name: '', fee: '' })
+const newZone = reactive({ fee: '', wardCodes: [] as string[] })
+const zoneErrors = reactive({ wards: '', fee: '' })
 const addingZone = ref(false)
 const savingZoneId = ref<string | null>(null)
 const editingWardsId = ref<string | null>(null)
@@ -99,19 +99,17 @@ async function setMode(key: ModeKey, value: boolean) {
 async function addZone() {
   if (addingZone.value) return
   const fee = parseVndInput(newZone.fee)
-  const name = newZone.name.trim()
-  zoneErrors.name = name || newZone.wardCodes.length > 0 ? '' : 'Nhập tên khu vực hoặc chọn phường/xã'
+  zoneErrors.wards = newZone.wardCodes.length > 0 ? '' : 'Chọn ít nhất một phường/xã'
   zoneErrors.fee = fee !== null && vndSchema.safeParse(fee).success ? '' : 'Nhập phí giao hợp lệ, ví dụ 15k (nhập 0 nếu miễn phí)'
-  if (zoneErrors.name || zoneErrors.fee || fee === null) return
+  if (zoneErrors.wards || zoneErrors.fee || fee === null) return
   addingZone.value = true
   try {
     const created = await api<DeliveryZoneDTO>(zonesUrl.value, {
       method: 'POST',
-      body: { feeVnd: fee, ...(name ? { name } : {}), ...(newZone.wardCodes.length > 0 ? { wardCodes: newZone.wardCodes } : {}) },
+      body: { feeVnd: fee, wardCodes: newZone.wardCodes },
     })
     zones.value = [...zones.value, created]
     syncDraft(created)
-    newZone.name = ''
     newZone.fee = ''
     newZone.wardCodes = []
   }
@@ -277,11 +275,11 @@ async function setZoneActive(zone: DeliveryZoneDTO, active: boolean) {
               Phường/Xã giao tới
             </legend>
             <SettingsWardPicker v-model="newZone.wardCodes" :taken-by="wardsTakenBy()" />
+            <p v-if="zoneErrors.wards" role="alert" class="text-sm text-error">
+              {{ zoneErrors.wards }}
+            </p>
           </fieldset>
-          <ZFormField label="Tên khu vực" hint="Bỏ trống để tự đặt theo phường/xã đã chọn" :error="zoneErrors.name">
-            <ZInput v-model="newZone.name" placeholder="Ví dụ: Trung tâm" autocomplete="off" />
-          </ZFormField>
-          <ZFormField label="Phí giao (đ)" :error="zoneErrors.fee">
+          <ZFormField label="Phí giao (đ)" hint="Một mức phí chung cho cả nhóm. Tên khu vực tự đặt, có thể sửa sau." :error="zoneErrors.fee">
             <ZInput v-model="newZone.fee" inputmode="numeric" placeholder="15k" autocomplete="off" />
           </ZFormField>
           <ZButton type="submit" variant="secondary" icon="i-lucide-plus" :loading="addingZone">

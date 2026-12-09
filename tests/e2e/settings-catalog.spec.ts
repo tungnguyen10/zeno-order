@@ -15,13 +15,13 @@ test('owner enables delivery, adds a zone, and cannot turn off the last mode', a
   await expect(page.getByText(/Chưa có khu vực giao đang bật/)).toBeVisible()
   await expect.poll(async () => (await publicFulfillment()).modes.delivery).toEqual({ enabled: true, available: false })
 
-  await page.getByLabel('Tên khu vực').fill('Quận 1')
+  await page.getByRole('checkbox').first().check()
   await page.getByLabel('Phí giao (đ)').fill('15k')
   await page.getByRole('button', { name: 'Thêm khu vực' }).click()
-  await expect(page.getByLabel('Sửa tên khu vực')).toHaveValue('Quận 1')
+  await expect(page.getByLabel('Sửa tên khu vực')).not.toHaveValue('')
   await expect(page.getByText(/Chưa có khu vực giao đang bật/)).toBeHidden()
   await expect.poll(async () => (await publicFulfillment()).modes.delivery).toEqual({ enabled: true, available: true })
-  await expect.poll(async () => (await publicFulfillment()).deliveryZones).toEqual([expect.objectContaining({ name: 'Quận 1', feeVnd: 15000 })])
+  await expect.poll(async () => (await publicFulfillment()).deliveryZones).toEqual([expect.objectContaining({ feeVnd: 15000, wards: [expect.objectContaining({ code: expect.any(String) })] })])
 
   await page.getByRole('switch', { name: 'Tại bàn' }).click()
   await page.getByRole('switch', { name: 'Mang đi' }).click()

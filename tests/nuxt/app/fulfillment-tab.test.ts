@@ -69,25 +69,6 @@ describe('SettingsFulfillmentTab', () => {
     expect(screen.queryByText(/Chưa có khu vực giao đang bật/)).toBeNull()
   })
 
-  it('adds a zone from a short fee like 15k', async () => {
-    api.mockImplementation(async (url: string, options?: { method?: string }) => options?.method === 'POST' ? zone() : url.endsWith('/delivery-zones') ? { zones: [] } : {})
-    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
-    await fireEvent.update(screen.getByLabelText('Tên khu vực'), 'Quận 1')
-    await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), '15k')
-    await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
-    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/stores/s1/delivery-zones', { method: 'POST', body: { name: 'Quận 1', feeVnd: 15000 } }))
-    expect(await screen.findByDisplayValue('Quận 1')).toBeTruthy()
-  })
-
-  it('rejects an invalid fee without posting', async () => {
-    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
-    await fireEvent.update(screen.getByLabelText('Tên khu vực'), 'Quận 1')
-    await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), 'abc')
-    await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
-    expect(await screen.findByText(/Nhập phí giao hợp lệ/)).toBeTruthy()
-    expect(api).not.toHaveBeenCalledWith('/api/stores/s1/delivery-zones', expect.objectContaining({ method: 'POST' }))
-  })
-
   it('adds a zone from chosen wards with a shared fee and no typed name', async () => {
     localStorage.setItem('zeno-ward-province', '79')
     api.mockImplementation(async (url: string, options?: { method?: string }) => options?.method === 'POST'
@@ -100,11 +81,21 @@ describe('SettingsFulfillmentTab', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith('/api/stores/s1/delivery-zones', { method: 'POST', body: { feeVnd: 15000, wardCodes: ['26743'] } }))
   })
 
-  it('asks for a name or a ward before adding', async () => {
+  it('rejects an invalid fee without posting', async () => {
+    localStorage.setItem('zeno-ward-province', '79')
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    await fireEvent.click(await screen.findByRole('checkbox', { name: /Phường Bến Thành/ }))
+    await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), 'abc')
+    await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
+    expect(await screen.findByText(/Nhập phí giao hợp lệ/)).toBeTruthy()
+    expect(api).not.toHaveBeenCalledWith('/api/stores/s1/delivery-zones', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('asks for at least one ward before adding', async () => {
     await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
     await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), '15k')
     await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
-    expect(await screen.findByText('Nhập tên khu vực hoặc chọn phường/xã')).toBeTruthy()
+    expect(await screen.findByText('Chọn ít nhất một phường/xã')).toBeTruthy()
     expect(api).not.toHaveBeenCalledWith('/api/stores/s1/delivery-zones', expect.objectContaining({ method: 'POST' }))
   })
 
