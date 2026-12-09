@@ -85,6 +85,13 @@ watch(() => cart.ready.value, (ready) => {
   if (ready) hydrateForm()
 }, { immediate: true })
 
+// After a refresh the remembered zone/ward may be gone; drop it so the select and the payload agree.
+watch(() => props.deliveryZones, () => {
+  const valid = parsePlace(placeModel.value, props.deliveryZones)
+  form.deliveryZoneId = valid?.zoneId ?? null
+  form.deliveryWardCode = valid?.wardCode ?? null
+})
+
 watch(modes, () => {
   if (!modes.value.some(item => item.value === mode.value)) mode.value = modes.value[0]?.value ?? 'PICKUP'
 })

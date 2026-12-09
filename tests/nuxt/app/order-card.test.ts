@@ -62,4 +62,12 @@ describe('AppOrderCard', () => {
     await renderSuspended(AppOrderCard, { props: { order: order({ fulfillmentType: 'DINE_IN', tableName: 'Bàn 05' }), now: Date.now() } })
     expect(screen.getByText(/Bàn 05/)).toBeTruthy()
   })
+
+  it('shows the delivery ward, falling back to the zone name', async () => {
+    const { unmount } = await renderSuspended(AppOrderCard, { props: { order: order({ fulfillmentType: 'DELIVERY', deliveryZoneName: 'Trung tâm', deliveryWardName: 'Phường Bến Thành' }), now: Date.now() } })
+    expect(screen.getByText(/Giao hàng · Phường Bến Thành/)).toBeTruthy()
+    unmount()
+    await renderSuspended(AppOrderCard, { props: { order: order({ fulfillmentType: 'DELIVERY', deliveryZoneName: 'Quận 1', deliveryWardName: null }), now: Date.now() } })
+    expect(screen.getByText(/Giao hàng · Quận 1/)).toBeTruthy()
+  })
 })

@@ -152,15 +152,30 @@ function startEditWards(zone: DeliveryZoneDTO) {
   wardDraft.value = zone.wards.map(ward => ward.code)
 }
 
+function storedWardNames(zone: DeliveryZoneDTO): Record<string, string> {
+  return Object.fromEntries(zone.wards.map(ward => [ward.code, ward.name]))
+}
+
+// Lưu phường không được xoá tên/phí owner đang gõ dở trên cùng dòng.
+function applyWardResult(updated: DeliveryZoneDTO, previous: DeliveryZoneDTO) {
+  const draft = drafts[updated.id]
+  const nameDirty = !!draft && draft.name.trim() !== previous.name
+  const feeDirty = !!draft && parseVndInput(draft.fee) !== previous.feeVnd
+  zones.value = zones.value.map(item => (item.id === updated.id ? updated : item))
+  drafts[updated.id] = { name: nameDirty ? draft!.name : updated.name, fee: feeDirty ? draft!.fee : String(updated.feeVnd) }
+}
+
 async function saveWards(zone: DeliveryZoneDTO) {
   const codes = wardDraft.value
+  const stored = storedWardNames(zone)
+  const nameOf = (code: string) => findWard(code)?.name ?? stored[code] ?? code
   // Chỉ đổi tên khi tên hiện tại đúng là tên tự sinh từ tập phường cũ; tên owner tự đặt được giữ nguyên.
   const wasAuto = zone.wards.length > 0 && zone.name === autoZoneName(zone.wards)
   const body: { wardCodes: string[], name?: string } = { wardCodes: codes }
-  if (wasAuto && codes.length > 0) body.name = autoZoneName(codes.map(code => ({ name: findWard(code)?.name ?? code })))
+  if (wasAuto && codes.length > 0) body.name = autoZoneName(codes.map(code => ({ name: nameOf(code) })))
   savingWards.value = true
   try {
-    replaceZone(await api<DeliveryZoneDTO>(`${zonesUrl.value}/${zone.id}`, { method: 'PATCH', body }))
+    applyWardResult(await api<DeliveryZoneDTO>(`${zonesUrl.value}/${zone.id}`, { method: 'PATCH', body }), zone)
     editingWardsId.value = null
   }
   catch (err) {
@@ -234,7 +249,7 @@ async function setZoneActive(zone: DeliveryZoneDTO, active: boolean) {
                 {{ zone.wards.length > 0 ? 'Sửa phường/xã' : 'Chọn phường/xã' }}
               </ZButton>
               <template v-else>
-                <SettingsWardPicker v-model="wardDraft" :taken-by="wardsTakenBy(zone.id)" />
+                <SettingsWardPicker v-model="wardDraft" :taken-by="wardsTakenBy(zone.id)" :stored-names="storedWardNames(zone)" />
                 <div class="flex gap-2">
                   <ZButton size="sm" :loading="savingWards" @click="saveWards(zone)">
                     Lưu phường/xã

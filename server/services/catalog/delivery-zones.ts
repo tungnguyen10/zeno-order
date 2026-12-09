@@ -16,8 +16,12 @@ function toDTO(row: typeof deliveryZones.$inferSelect, wards: ZoneWardDTO[]): De
   return { id: row.id, name: row.name, feeVnd: row.feeVnd, active: row.active, position: row.position, wards: sortWards(wards) }
 }
 
-function resolveWards(codes: string[]): ZoneWardDTO[] {
+// Mã đã có trong khu vực giữ tên đã lưu, kể cả khi dữ liệu hành chính không còn mã đó.
+function resolveWards(codes: string[], stored: ZoneWardDTO[] = []): ZoneWardDTO[] {
+  const storedByCode = new Map(stored.map(ward => [ward.code, ward]))
   return codes.map((code) => {
+    const kept = storedByCode.get(code)
+    if (kept) return kept
     const ward = findWard(code)
     if (!ward) throw new AppError('VALIDATION_FAILED', 'Phường/xã không hợp lệ', { field: 'wardCodes', code })
     return { code, name: ward.name }
@@ -80,17 +84,17 @@ export async function createZone(db: Db, ctx: StoreContext, input: CreateZoneInp
 
 export async function updateZone(db: Db, ctx: StoreContext, zoneId: string, patch: UpdateZoneInput): Promise<DeliveryZoneDTO> {
   const { wardCodes, ...columns } = patch
-  const wards = wardCodes ? resolveWards(wardCodes) : undefined
   return guardWardRace(() => db.transaction(async (tx) => {
     const [row] = await tx.update(deliveryZones).set({ ...columns, updatedAt: new Date() })
       .where(and(eq(deliveryZones.id, zoneId), inStore(deliveryZones, ctx))).returning()
     if (!row) throw new AppError('NOT_FOUND', 'Không tìm thấy')
+    const stored = groupWardsByZone(await listZoneWardRows(tx, ctx, [zoneId])).get(zoneId) ?? []
+    const wards = wardCodes ? resolveWards(wardCodes, stored) : undefined
     if (wards) {
       await assertWardsFree(tx, ctx, wards, zoneId)
       await tx.delete(deliveryZoneWards).where(and(inStore(deliveryZoneWards, ctx), eq(deliveryZoneWards.zoneId, zoneId)))
       await insertWards(tx, ctx, zoneId, wards)
     }
-    const current = wards ?? groupWardsByZone(await listZoneWardRows(tx, ctx, [zoneId])).get(zoneId) ?? []
-    return toDTO(row, current)
+    return toDTO(row, wards ?? stored)
   }))
 }

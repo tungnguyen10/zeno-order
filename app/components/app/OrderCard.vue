@@ -12,9 +12,12 @@ const emit = defineEmits<{ advance: [status: OrderStatus], markPaid: [], open: [
 const MAX_LINES = 3
 const action = computed(() => primaryAction(props.order))
 const canPay = computed(() => canMarkCashPaid(props.order))
-const where = computed(() => (props.order.fulfillmentType === 'DINE_IN' && props.order.tableName
-  ? `${FULFILLMENT_LABELS.DINE_IN} · ${props.order.tableName}`
-  : FULFILLMENT_LABELS[props.order.fulfillmentType]))
+const where = computed(() => {
+  const { fulfillmentType, tableName, deliveryWardName, deliveryZoneName } = props.order
+  if (fulfillmentType === 'DINE_IN' && tableName) return `${FULFILLMENT_LABELS.DINE_IN} · ${tableName}`
+  const place = fulfillmentType === 'DELIVERY' ? (deliveryWardName ?? deliveryZoneName) : null
+  return place ? `${FULFILLMENT_LABELS.DELIVERY} · ${place}` : FULFILLMENT_LABELS[fulfillmentType]
+})
 const lines = computed(() => props.order.items.slice(0, MAX_LINES))
 const hidden = computed(() => Math.max(0, props.order.items.length - MAX_LINES))
 const contact = computed(() => [props.order.customerName, props.order.customerPhone].filter(Boolean).join(' · '))

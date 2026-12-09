@@ -1,4 +1,5 @@
 // Nạp bản chụp dữ liệu hành chính 2 cấp (sau sáp nhập 07/2025). Chạy tay: npm run data:vn-admin
+// Nguồn không công bố giấy phép; đây là mã/tên đơn vị hành chính công khai. Chưa đối chiếu từng mã với danh mục của Tổng cục Thống kê. Mã đã bỏ số 0 đầu.
 import { writeFile } from 'node:fs/promises'
 
 const SOURCE = 'https://provinces.open-api.vn/api/v2'

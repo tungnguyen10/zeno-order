@@ -3,7 +3,7 @@ import { MAX_WARDS_PER_ZONE } from '#shared/schemas/fulfillment'
 import { filterByQuery } from '#shared/text-search'
 import { findWard, listProvinces, listWards } from '#shared/vn-admin'
 
-const props = defineProps<{ takenBy: Record<string, string>, initialProvince?: string }>()
+const props = defineProps<{ takenBy: Record<string, string>, initialProvince?: string, storedNames?: Record<string, string> }>()
 const selected = defineModel<string[]>({ required: true })
 
 const PROVINCE_KEY = 'zeno-ward-province'
@@ -24,7 +24,11 @@ watch(province, (code) => {
 })
 
 const wards = computed(() => filterByQuery(listWards(province.value), query.value, ward => ward.name))
-const chips = computed(() => selected.value.map(code => ({ code, name: findWard(code)?.name ?? code })))
+// Mã không còn trong danh mục vẫn hiện tên đã lưu và được đánh dấu để chủ quán biết mà chọn lại.
+const chips = computed(() => selected.value.map((code) => {
+  const known = findWard(code)
+  return { code, name: known?.name ?? props.storedNames?.[code] ?? code, outdated: !known }
+}))
 
 function toggle(code: string) {
   selected.value = selected.value.includes(code) ? selected.value.filter(item => item !== code) : [...selected.value, code]
@@ -59,6 +63,7 @@ function isDisabled(code: string): boolean {
           @click="toggle(chip.code)"
         >
           {{ chip.name }}
+          <span v-if="chip.outdated" class="text-xs text-warning">(không còn trong danh mục)</span>
           <UIcon name="i-lucide-x" class="size-4" aria-hidden="true" />
         </button>
       </li>

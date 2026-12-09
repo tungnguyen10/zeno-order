@@ -3,7 +3,7 @@ import type { StoreContext } from '../../server/auth/guards'
 import { closeDb, getDb } from '../../server/db/client'
 import { createZone, listZones, updateZone } from '../../server/services/catalog/delivery-zones'
 import { resetDb } from '../support/db'
-import { createTenant } from '../support/fixtures'
+import { addZoneWards, createTenant } from '../support/fixtures'
 
 const BEN_THANH = '26743'
 const SAI_GON = '26740'
@@ -80,6 +80,16 @@ describe('zones with wards', () => {
     const theirs = await createZone(getDb(), ctxOf(b, b.store), { name: 'B', feeVnd: 1000, wardCodes: [BEN_THANH] })
     await expect(updateZone(getDb(), ctxOf(a, a.store), theirs.id, { wardCodes: [SAI_GON] })).rejects.toMatchObject({ code: 'NOT_FOUND' })
     expect((await listZones(getDb(), ctxOf(a, a.store)))[0]!.wards).toHaveLength(1)
+  })
+
+  it('keeps the stored name of a ward that is no longer in the dataset when the zone is re-saved', async () => {
+    const t = await createTenant('zg')
+    const zone = await createZone(getDb(), ctxOf(t, t.store), { name: 'Trung tâm', feeVnd: 1000, wardCodes: [BEN_THANH] })
+    await addZoneWards(t.store, zone.id, [{ code: '99999999', name: 'Phường Cũ' }])
+    const updated = await updateZone(getDb(), ctxOf(t, t.store), zone.id, { wardCodes: ['99999999', BEN_THANH, SAI_GON] })
+    expect(updated.wards.map(w => w.name)).toContain('Phường Cũ')
+    expect(updated.wards).toHaveLength(3)
+    await expect(updateZone(getDb(), ctxOf(t, t.store), zone.id, { wardCodes: ['88888888'] })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' })
   })
 
   it('lets only one of two concurrent zones claim the same ward (Review Focus #2)', async () => {
