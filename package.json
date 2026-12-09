@@ -23,6 +23,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:migrate:proxied": "node scripts/migrate-proxied.mjs",
     "db:check": "drizzle-kit check",
+    "data:vn-admin": "tsx scripts/build-vn-admin.ts",
     "typecheck:functions": "tsc --project tsconfig.functions.json",
     "build:hardening": "node --import tsx scripts/build-hardening.ts",
     "test:hardening": "npm run build:hardening && vitest run --project hardening",
