@@ -69,6 +69,8 @@ function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
     customerName: row.customerName,
     customerPhone: row.customerPhone,
     address: typeof row.addressSnapshot === 'string' ? row.addressSnapshot : null,
+    deliveryZoneName: row.deliveryZoneName,
+    deliveryWardName: row.deliveryWardName,
     notes: row.notes,
     totalVnd: row.totalVnd,
     createdAt: row.createdAt.toISOString(),

@@ -112,6 +112,13 @@ describe('listBoard card data', () => {
     expect(card!.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(JSON.stringify(card)).not.toMatch(/guestToken|idempotencyKey/i)
   })
+
+  it('carries the delivery zone and ward snapshot', async () => {
+    const a = await createTenant('ward')
+    await createOrderRow(a.store, { fulfillmentType: 'DELIVERY', deliveryZoneName: 'Trung tâm', deliveryWardName: 'Phường Bến Thành', addressSnapshot: '12 Lê Lợi' })
+    const [card] = (await listBoard(getDb(), ctxOf(a), { tab: 'new' })).orders
+    expect(card).toMatchObject({ deliveryZoneName: 'Trung tâm', deliveryWardName: 'Phường Bến Thành', address: '12 Lê Lợi' })
+  })
 })
 
 describe('listBoard pagination', () => {

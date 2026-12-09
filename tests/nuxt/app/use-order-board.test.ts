@@ -7,7 +7,7 @@ import { emptyCounts } from '~/utils/order-board'
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => api)
-const order = (id: string): BoardOrder => ({ id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: null, address: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] })
+const order = (id: string): BoardOrder => ({ id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] })
 const response = (ids: string[], cursor: string | null = null): BoardResponse => ({ orders: ids.map(order), nextCursor: cursor, counts: { ...emptyCounts(), new: ids.length }, newOrderIds: ids, serverTime: new Date().toISOString() })
 function deferred<T>() {
   let resolve!: (value: T) => void

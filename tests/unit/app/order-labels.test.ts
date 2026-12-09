@@ -53,5 +53,7 @@ describe('fulfillmentSummary', () => {
     expect(fulfillmentSummary({ fulfillmentType: 'DINE_IN', tableLabel: null, deliveryZoneName: null })).toBe('Tại bàn')
     expect(fulfillmentSummary({ fulfillmentType: 'PICKUP', tableLabel: null, deliveryZoneName: null })).toBe('Mang đi')
     expect(fulfillmentSummary({ fulfillmentType: 'DELIVERY', tableLabel: null, deliveryZoneName: 'Quận 1' })).toBe('Giao hàng · Quận 1')
+    expect(fulfillmentSummary({ fulfillmentType: 'DELIVERY', tableLabel: null, deliveryZoneName: 'Trung tâm', deliveryWardName: 'Phường Bến Thành' })).toBe('Giao hàng · Phường Bến Thành')
+    expect(fulfillmentSummary({ fulfillmentType: 'DELIVERY', tableLabel: null, deliveryZoneName: 'Quận 1', deliveryWardName: null })).toBe('Giao hàng · Quận 1')
   })
 })

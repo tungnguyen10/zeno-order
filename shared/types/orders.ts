@@ -23,6 +23,8 @@ export interface BoardOrder {
   customerName: string | null
   customerPhone: string | null
   address: string | null
+  deliveryZoneName: string | null
+  deliveryWardName: string | null
   notes: string | null
   totalVnd: number
   createdAt: string

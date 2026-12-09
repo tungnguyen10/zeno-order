@@ -140,11 +140,14 @@ async function printTicket() {
           In bếp
         </ZButton>
 
-        <section v-if="order.customerName || order.customerPhone || order.address || order.notes" class="flex flex-col gap-2">
+        <section v-if="order.customerName || order.customerPhone || order.address || order.notes || order.deliveryWardName || order.deliveryZoneName" class="flex flex-col gap-2">
           <p v-if="order.customerName" class="font-medium text-default">{{ order.customerName }}</p>
           <ZButton v-if="order.customerPhone" variant="secondary" icon="i-lucide-phone" :to="`tel:${order.customerPhone}`">
             Gọi {{ order.customerPhone }}
           </ZButton>
+          <p v-if="order.deliveryWardName || order.deliveryZoneName" class="text-sm font-medium text-default">
+            {{ order.deliveryWardName ?? order.deliveryZoneName }}
+          </p>
           <p v-if="order.address" class="text-sm text-default">{{ order.address }}</p>
           <p v-if="order.notes" class="rounded-md bg-(--zeno-surface-inset) px-3 py-2 text-sm text-default">Ghi chú: {{ order.notes }}</p>
         </section>

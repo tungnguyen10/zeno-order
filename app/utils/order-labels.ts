@@ -44,8 +44,11 @@ export function customerPaymentLabel(method: PaymentMethod, status: PaymentStatu
   }
 }
 
-export function fulfillmentSummary(view: Pick<PublicOrderView, 'fulfillmentType' | 'tableLabel' | 'deliveryZoneName'>): string {
+export function fulfillmentSummary(
+  view: Pick<PublicOrderView, 'fulfillmentType' | 'tableLabel' | 'deliveryZoneName'> & { deliveryWardName?: string | null },
+): string {
   if (view.fulfillmentType === 'DINE_IN') return view.tableLabel ?? 'Tại bàn'
   if (view.fulfillmentType === 'PICKUP') return 'Mang đi'
-  return view.deliveryZoneName ? `Giao hàng · ${view.deliveryZoneName}` : 'Giao hàng'
+  const place = view.deliveryWardName ?? view.deliveryZoneName
+  return place ? `Giao hàng · ${place}` : 'Giao hàng'
 }
