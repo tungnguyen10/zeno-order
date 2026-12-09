@@ -7,7 +7,7 @@ import type { OrderStatus, PaymentStatus } from '#shared/enums'
 import type { CartStaleDetails, CartStaleLine, CartStaleReason, CreateOrderResponse, OrderItemOptionSnapshot } from '#shared/types/order'
 import type { Db, DbOrTx, Tx } from '../../db/client'
 import { isUniqueViolation } from '../../db/errors'
-import { deliveryZones, orderEvents, orderItems, orders, productOptionGroups, productOptionValues, products, storeTables, stores } from '../../db/schema'
+import { deliveryZones, deliveryZoneWards, orderEvents, orderItems, orders, productOptionGroups, productOptionValues, products, storeTables, stores } from '../../db/schema'
 import { decryptSecret, encryptSecret } from '../../utils/crypto'
 import { AppError } from '../../utils/errors'
 import { generateToken, hashToken } from '../../utils/tokens'
@@ -45,6 +45,8 @@ interface Place {
   tableLabel: string | null
   zoneId: string | null
   zoneName: string | null
+  wardCode: string | null
+  wardName: string | null
   deliveryFeeVnd: number
 }
 
@@ -134,6 +136,8 @@ async function placeOrder(tx: Tx, store: PublicStore, input: CheckoutInput, ip: 
         customerPhone: input.customer.phone,
         deliveryZoneId: place.zoneId,
         deliveryZoneName: place.zoneName,
+        deliveryWardCode: place.wardCode,
+        deliveryWardName: place.wardName,
         addressSnapshot: input.customer.address,
         notes: input.note,
         subtotalVnd: totals.subtotalVnd,
@@ -279,7 +283,7 @@ function resolvePayment(input: CheckoutInput): { status: OrderStatus, paymentSta
 }
 
 async function resolvePlace(tx: Tx, store: PublicStore, input: CheckoutInput): Promise<Place> {
-  const none: Place = { tableId: null, tableLabel: null, zoneId: null, zoneName: null, deliveryFeeVnd: 0 }
+  const none: Place = { tableId: null, tableLabel: null, zoneId: null, zoneName: null, wardCode: null, wardName: null, deliveryFeeVnd: 0 }
 
   if (input.fulfillmentType === 'DINE_IN') {
     const [table] = input.tableToken
@@ -302,7 +306,14 @@ async function resolvePlace(tx: Tx, store: PublicStore, input: CheckoutInput): P
           .limit(1)
       : []
     if (!zone) throw new AppError('INVALID_ZONE', 'Khu vực giao hàng không hợp lệ')
-    return { ...none, zoneId: zone.id, zoneName: zone.name, deliveryFeeVnd: zone.feeVnd }
+    const zoneWards = await tx
+      .select({ code: deliveryZoneWards.wardCode, name: deliveryZoneWards.wardName })
+      .from(deliveryZoneWards)
+      .where(and(eq(deliveryZoneWards.storeId, store.id), eq(deliveryZoneWards.zoneId, zone.id)))
+    // Khu vực có phường thì bắt buộc chọn đúng một phường của chính khu vực đó; khu vực cũ bỏ qua mã thừa.
+    const ward = zoneWards.length > 0 ? (zoneWards.find(item => item.code === input.deliveryWardCode) ?? null) : null
+    if (zoneWards.length > 0 && !ward) throw new AppError('INVALID_ZONE', 'Phường/Xã giao hàng không hợp lệ')
+    return { ...none, zoneId: zone.id, zoneName: zone.name, wardCode: ward?.code ?? null, wardName: ward?.name ?? null, deliveryFeeVnd: zone.feeVnd }
   }
 
   return none

@@ -1,6 +1,7 @@
+import { sortWards } from '#shared/zone-name'
 import type { PublicFulfillment } from '#shared/types/catalog'
 import type { DbOrTx } from '../../db/client'
-import { listZoneRows } from '../../repositories/catalog'
+import { groupWardsByZone, listZoneRows, listZoneWardRows } from '../../repositories/catalog'
 import { findPublicStoreBySlug } from '../../repositories/public-store'
 import { AppError } from '../../utils/errors'
 import { buildModes } from './modes'
@@ -25,9 +26,15 @@ export async function getPublicFulfillment(
     else tableError = 'INVALID_TABLE'
   }
 
+  const wardsByZone = store.deliveryEnabled
+    ? groupWardsByZone(await listZoneWardRows(db, scope, zones.map(zone => zone.id)))
+    : new Map<string, { code: string, name: string }[]>()
+
   return {
     modes: buildModes(store, zones.length),
-    deliveryZones: store.deliveryEnabled ? zones.map(({ id, name, feeVnd }) => ({ id, name, feeVnd })) : [],
+    deliveryZones: store.deliveryEnabled
+      ? zones.map(({ id, name, feeVnd }) => ({ id, name, feeVnd, wards: sortWards(wardsByZone.get(id) ?? []) }))
+      : [],
     table,
     tableError,
   }

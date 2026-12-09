@@ -6,7 +6,7 @@ import { storeTables, stores } from '../../server/db/schema'
 import { getPublicFulfillment } from '../../server/services/catalog/public-fulfillment'
 import { createTable, regenerateTable } from '../../server/services/catalog/tables'
 import { resetDb } from '../support/db'
-import { createTable as seedTable, createTenant, createZone } from '../support/fixtures'
+import { addZoneWards, createTable as seedTable, createTenant, createZone } from '../support/fixtures'
 import { findForbiddenKeys } from '../support/json'
 
 const db = () => getDb()
@@ -96,7 +96,17 @@ describe('getPublicFulfillment — modes and zones', () => {
     const on = await getPublicFulfillment(db(), t.store.slug, undefined)
     expect(on.modes.delivery).toEqual({ enabled: true, available: true })
     expect(on.deliveryZones.map(z => [z.name, z.feeVnd])).toEqual([['Quận 1', 15000]])
-    expect(Object.keys(on.deliveryZones[0]!).sort()).toEqual(['feeVnd', 'id', 'name'])
+    expect(Object.keys(on.deliveryZones[0]!).sort()).toEqual(['feeVnd', 'id', 'name', 'wards'])
+  })
+
+  it('includes each active zone\'s wards, sorted, and an empty list for legacy zones', async () => {
+    const t = await createTenant('wards')
+    const zone = await createZone(t.store, { name: 'Trung tâm', feeVnd: 15000 })
+    await addZoneWards(t.store, zone.id, [{ code: '26740', name: 'Phường Sài Gòn' }, { code: '26743', name: 'Phường Bến Thành' }])
+    await createZone(t.store, { name: 'Cũ', feeVnd: 20000, position: 1 })
+    await db().update(stores).set({ deliveryEnabled: true }).where(eq(stores.id, t.store.id))
+    const res = await getPublicFulfillment(db(), t.store.slug, undefined)
+    expect(res.deliveryZones.map(z => [z.name, z.wards.map(w => w.code)])).toEqual([['Trung tâm', ['26743', '26740']], ['Cũ', []]])
   })
 
   it('never leaks tenant fields', async () => {

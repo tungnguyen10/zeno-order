@@ -33,6 +33,7 @@ describe('checkoutInputSchema — happy paths', () => {
       tableToken: null,
       customer: { name: 'Lan', phone: '0912345678', address: null },
       deliveryZoneId: null,
+      deliveryWardCode: null,
       items: [{ productId: UUID_B, quantity: 2, optionValueIds: [UUID_C], note: null, expectedUnitPriceVnd: 35000 }],
       expectedTotalVnd: 70000,
       paymentMethod: 'PAY_ON_RECEIPT',
@@ -54,6 +55,17 @@ describe('checkoutInputSchema — happy paths', () => {
     }))
     expect(parsed.deliveryZoneId).toBe(UUID_C)
     expect(parsed.customer.address).toBe('12 Lê Lợi, Quận 1')
+  })
+
+  it('keeps deliveryWardCode for delivery and drops it otherwise', () => {
+    const delivery = checkoutInputSchema.parse(body({ fulfillmentType: 'DELIVERY', deliveryZoneId: UUID_C, deliveryWardCode: '26743', customer: { name: 'Lan', phone: '0912345678', address: '12 Lê Lợi' } }))
+    expect(delivery.deliveryWardCode).toBe('26743')
+    const pickup = checkoutInputSchema.parse(body({ fulfillmentType: 'PICKUP', deliveryWardCode: '26743' }))
+    expect(pickup.deliveryWardCode).toBeNull()
+  })
+
+  it('rejects a malformed deliveryWardCode', () => {
+    expect(checkoutInputSchema.safeParse(body({ fulfillmentType: 'DELIVERY', deliveryZoneId: UUID_C, deliveryWardCode: 'abc', customer: { name: 'Lan', phone: '0912345678', address: 'x' } })).success).toBe(false)
   })
 
   it('drops fields that do not belong to the fulfillment type', () => {

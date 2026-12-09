@@ -4,14 +4,14 @@ import type { PgTable } from 'drizzle-orm/pg-core'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkoutInputSchema, type CheckoutBody } from '#shared/schemas/checkout'
 import { closeDb, getDb } from '../../server/db/client'
-import { deliveryZones, orderEvents, orderItems, orders, productOptionValues, products, rateLimits, storeTables, stores } from '../../server/db/schema'
+import { deliveryZones, deliveryZoneWards, orderEvents, orderItems, orders, productOptionValues, products, rateLimits, storeTables, stores } from '../../server/db/schema'
 import { createOrder, type CreateOrderDeps } from '../../server/services/ordering/create-order'
 import { AppError } from '../../server/utils/errors'
 import { decryptSecret } from '../../server/utils/crypto'
 import { hashToken } from '../../server/utils/tokens'
 import { breadItem, deliveryBody, dineInBody, insertRawOrder, openStore, pickupBody, seedMenu, teaItem, type SeededMenu } from '../support/checkout-fixtures'
 import { resetDb } from '../support/db'
-import { createTenant, createStore } from '../support/fixtures'
+import { addZoneWards, createTenant, createStore, createZone } from '../support/fixtures'
 
 let tenant: Awaited<ReturnType<typeof createTenant>>
 let menu: SeededMenu
@@ -459,5 +459,36 @@ describe('createOrder — transaction admission races', () => {
       gate.mockRestore()
       vi.useRealTimers()
     }
+  })
+})
+
+describe('createOrder — delivery wards', () => {
+  const BEN_THANH = { code: '26743', name: 'Phường Bến Thành' }
+  beforeEach(async () => { await addZoneWards(tenant.store, menu.zone.id, [BEN_THANH]) })
+
+  it('stores the ward snapshot next to the zone', async () => {
+    await place(deliveryBody(menu, { deliveryWardCode: BEN_THANH.code }))
+    const [order] = await getDb().select().from(orders)
+    expect(order).toMatchObject({ deliveryZoneId: menu.zone.id, deliveryWardCode: '26743', deliveryWardName: 'Phường Bến Thành', deliveryFeeVnd: 15_000 })
+  })
+
+  it('422 INVALID_ZONE when a zone with wards gets no ward or a ward of another zone (Review Focus #4)', async () => {
+    expect((await appError(place(deliveryBody(menu)))).code).toBe('INVALID_ZONE')
+    expect((await appError(place(deliveryBody(menu, { deliveryWardCode: '26740' })))).code).toBe('INVALID_ZONE')
+    expect(await countOf(orders)).toBe(0)
+  })
+
+  it('422 INVALID_ZONE when the owner removed the ward after the customer picked it (Review Focus #1)', async () => {
+    await addZoneWards(tenant.store, menu.zone.id, [{ code: '26740', name: 'Phường Sài Gòn' }])
+    await getDb().delete(deliveryZoneWards).where(eq(deliveryZoneWards.wardCode, BEN_THANH.code))
+    expect((await appError(place(deliveryBody(menu, { deliveryWardCode: BEN_THANH.code })))).code).toBe('INVALID_ZONE')
+    expect(await countOf(orders)).toBe(0)
+  })
+
+  it('keeps legacy zones working and ignores a stray ward code (Review Focus #6)', async () => {
+    const legacy = await createZone(tenant.store, { name: 'Cũ', feeVnd: 15_000, position: 1 })
+    await place(deliveryBody(menu, { deliveryZoneId: legacy.id, deliveryWardCode: '26740' }))
+    const [order] = await getDb().select().from(orders)
+    expect(order).toMatchObject({ deliveryZoneId: legacy.id, deliveryZoneName: 'Cũ', deliveryWardCode: null, deliveryWardName: null })
   })
 })

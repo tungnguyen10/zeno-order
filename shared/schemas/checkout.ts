@@ -26,6 +26,7 @@ const baseSchema = z.object({
     address: text(CHECKOUT_LIMITS.maxAddress),
   }).default({}),
   deliveryZoneId: z.uuid().nullish(),
+  deliveryWardCode: z.string().regex(/^\d{1,8}$/, 'Phường/Xã không hợp lệ').nullish(),
   items: z.array(itemSchema).min(1, 'Giỏ hàng trống').max(CHECKOUT_LIMITS.maxLines, `Tối đa ${CHECKOUT_LIMITS.maxLines} dòng mỗi đơn`),
   paymentMethod: z.enum(PAYMENT_METHODS),
   expectedTotalVnd: vnd,
@@ -38,6 +39,7 @@ export interface CheckoutInput {
   tableToken: string | null
   customer: { name: string | null, phone: string | null, address: string | null }
   deliveryZoneId: string | null
+  deliveryWardCode: string | null
   items: { productId: string, quantity: number, optionValueIds: string[], note: string | null, expectedUnitPriceVnd: number }[]
   expectedTotalVnd: number
   paymentMethod: PaymentMethod
@@ -72,6 +74,7 @@ export const checkoutInputSchema = baseSchema
       address: value.fulfillmentType === 'DELIVERY' ? (value.customer.address || null) : null,
     },
     deliveryZoneId: value.fulfillmentType === 'DELIVERY' ? (value.deliveryZoneId ?? null) : null,
+    deliveryWardCode: value.fulfillmentType === 'DELIVERY' ? (value.deliveryWardCode ?? null) : null,
     items: value.items.map(item => ({
       productId: item.productId,
       quantity: item.quantity,

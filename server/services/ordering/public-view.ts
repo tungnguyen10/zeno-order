@@ -26,6 +26,7 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
       fulfillmentType: orders.fulfillmentType,
       tableLabel: orders.tableLabel,
       deliveryZoneName: orders.deliveryZoneName,
+      deliveryWardName: orders.deliveryWardName,
       customerName: orders.customerName,
       customerPhone: orders.customerPhone,
       subtotalVnd: orders.subtotalVnd,
@@ -63,6 +64,7 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
     fulfillmentType: order.fulfillmentType,
     tableLabel: order.tableLabel,
     deliveryZoneName: order.deliveryZoneName,
+    deliveryWardName: order.deliveryWardName,
     customerName: order.customerName,
     phoneMasked: maskPhone(order.customerPhone),
     items: items.map(item => ({

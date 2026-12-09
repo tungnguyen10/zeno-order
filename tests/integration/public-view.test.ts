@@ -8,7 +8,7 @@ import { getPublicOrderView } from '../../server/services/ordering/public-view'
 import { AppError } from '../../server/utils/errors'
 import { deliveryBody, dineInBody, openStore, pickupBody, seedMenu, teaItem, type SeededMenu } from '../support/checkout-fixtures'
 import { resetDb } from '../support/db'
-import { createTenant } from '../support/fixtures'
+import { addZoneWards, createTenant } from '../support/fixtures'
 import { findForbiddenKeys } from '../support/json'
 
 let tenant: Awaited<ReturnType<typeof createTenant>>
@@ -41,6 +41,7 @@ describe('getPublicOrderView', () => {
       fulfillmentType: 'DELIVERY',
       tableLabel: null,
       deliveryZoneName: 'Quận 1',
+      deliveryWardName: null,
       customerName: 'Lan',
       phoneMasked: '*******678',
       items: [{
@@ -67,8 +68,14 @@ describe('getPublicOrderView', () => {
   it('shows the table label for dine-in and keeps item notes verbatim', async () => {
     const { response } = await place(dineInBody(menu, { items: [teaItem(menu, { note: '<b>ít đá</b>' })] }))
     const view = await getPublicOrderView(getDb(), response.guestToken)
-    expect(view).toMatchObject({ fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 05', deliveryZoneName: null, customerName: null, phoneMasked: null })
+    expect(view).toMatchObject({ fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 05', deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null })
     expect(view.items[0]!.note).toBe('<b>ít đá</b>')
+  })
+
+  it('exposes the ward snapshot for ward-based delivery', async () => {
+    await addZoneWards(tenant.store, menu.zone.id, [{ code: '26743', name: 'Phường Bến Thành' }])
+    const { response } = await place(deliveryBody(menu, { deliveryWardCode: '26743' }))
+    expect(await getPublicOrderView(getDb(), response.guestToken)).toMatchObject({ deliveryZoneName: 'Quận 1', deliveryWardName: 'Phường Bến Thành' })
   })
 
   it('follows status changes made by staff', async () => {

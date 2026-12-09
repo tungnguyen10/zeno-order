@@ -63,6 +63,7 @@ export interface PublicOrderView {
   fulfillmentType: FulfillmentType
   tableLabel: string | null
   deliveryZoneName: string | null
+  deliveryWardName: string | null
   customerName: string | null
   phoneMasked: string | null
   items: PublicOrderItem[]
