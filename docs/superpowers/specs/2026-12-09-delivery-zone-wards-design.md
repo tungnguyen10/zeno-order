@@ -15,7 +15,7 @@ Thành công khi: (1) owner dựng được khu vực mà không gõ tên hành 
 Cấu trúc hành chính hiện hành chỉ có hai cấp: tỉnh/thành và phường/xã (sau sáp nhập 07/2025). Dữ liệu cũ ba cấp có quận/huyện không dùng được.
 
 - Dùng **bản chụp tĩnh** lưu trong repo, không gọi API ngoài lúc chạy. Nguồn: danh mục hành chính của Tổng cục Thống kê; bản sao đề xuất là `provinces.open-api.vn` API v2 (sau sáp nhập).
-- Tách file theo tỉnh/thành (`shared/vn-admin/<mã tỉnh>.json`) cùng một file chỉ mục tỉnh. Mỗi phường gồm `code`, `name`, `type` (Phường | Xã | Đặc khu). Client chỉ tải tỉnh đang dùng.
+- Một file `shared/vn-admin/wards.json` chứa 34 tỉnh/thành, mỗi tỉnh kèm danh sách phường/xã `{ code, name }` (tên đã gồm tiền tố Phường/Xã/Đặc khu). Server cần toàn bộ dữ liệu để kiểm mã phường nên không tách file theo tỉnh. Chỉ trang cài đặt của chủ quán import file này; trang khách nhận tên phường qua API công khai nên không tải dữ liệu hành chính.
 - Mã phường duy nhất trên toàn quốc, nên không cần lưu mã tỉnh trong zone.
 - Script `scripts/` nạp lại dữ liệu từ nguồn; ngày nạp và nguồn ghi trong file chỉ mục.
 - **Phải làm trước khi commit dữ liệu:** kiểm tra giấy phép của nguồn bản sao và đối chiếu số tỉnh/phường với nguồn chính thức. `dvhcvn` (GPL-3.0, dữ liệu 03/2025 ba cấp) không dùng.
