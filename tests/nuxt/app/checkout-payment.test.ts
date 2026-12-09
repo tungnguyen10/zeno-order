@@ -13,7 +13,7 @@ const global = { stubs: { ZSheet: { template: '<div><slot /><slot name="footer" 
 const props = { open: true, slug: 'coffee', storeName: 'Coffee', acceptingOrders: true, dineInEnabled: true, pickupEnabled: true, deliveryEnabled: false, deliveryZones: [], tableToken: 'table-token', tableLabel: 'Bàn 1' }
 beforeEach(() => {
   fetchOrder.mockReset()
-  cart.value = { ready: ref(true), lines: ref([{ lineId: 'line', productId: 'bb035d85-268e-444f-8997-cf0b45ccfacc', optionValueIds: [], name: 'Coffee', optionLabels: [], unitPriceVnd: 20000, quantity: 1, note: '' }]), subtotalVnd: ref(20000), hasStale: ref(false), customer: ref({ name: '', phone: '', address: '' }), note: ref(''), deliveryZoneId: ref(null), fulfillmentType: ref('PICKUP'), updateForm: vi.fn(), ensureIdempotencyKey: () => '5a96d200-999f-49d4-bb34-d6867f307b3e', clearAfterSuccess: vi.fn() }
+  cart.value = { ready: ref(true), lines: ref([{ lineId: 'line', productId: 'bb035d85-268e-444f-8997-cf0b45ccfacc', optionValueIds: [], name: 'Coffee', optionLabels: [], unitPriceVnd: 20000, quantity: 1, note: '' }]), subtotalVnd: ref(20000), hasStale: ref(false), customer: ref({ name: '', phone: '', address: '' }), note: ref(''), deliveryZoneId: ref(null), deliveryWardCode: ref(null), fulfillmentType: ref('PICKUP'), updateForm: vi.fn(), ensureIdempotencyKey: () => '5a96d200-999f-49d4-bb34-d6867f307b3e', clearAfterSuccess: vi.fn() }
 })
 describe('checkout payment selection', () => {
   it('shows VietQR only when the store is ready', async () => {

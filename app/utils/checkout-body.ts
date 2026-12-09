@@ -6,6 +6,7 @@ import type { CartLine } from './cart-storage'
 export interface CheckoutForm {
   customer: { name: string, phone: string, address: string }
   deliveryZoneId: string | null
+  deliveryWardCode?: string | null
   note: string
 }
 
@@ -37,6 +38,7 @@ export function buildCheckoutPayload(args: {
     ...(fulfillmentType === 'DINE_IN' && args.tableToken ? { tableToken: args.tableToken } : {}),
     customer,
     ...(isDelivery && form.deliveryZoneId ? { deliveryZoneId: form.deliveryZoneId } : {}),
+    ...(isDelivery && form.deliveryWardCode ? { deliveryWardCode: form.deliveryWardCode } : {}),
     items: lines.map((line) => {
       const lineNote = line.note.trim()
       return {

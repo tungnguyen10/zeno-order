@@ -86,6 +86,7 @@ export function useCart(slug: MaybeRefOrGetter<string>) {
     customer: computed(() => state.value.customer),
     fulfillmentType: computed(() => state.value.fulfillmentType),
     deliveryZoneId: computed(() => state.value.deliveryZoneId),
+    deliveryWardCode: computed(() => state.value.deliveryWardCode),
     note: computed(() => state.value.note),
 
     add: (line: NewCartLine) => commit(addLine(state.value, line, uuidv4)),

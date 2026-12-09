@@ -79,6 +79,17 @@ describe('buildCheckoutPayload', () => {
   })
 })
 
+describe('deliveryWardCode', () => {
+  const withWard = form({ deliveryWardCode: '26743' })
+  it('is sent for delivery and left out for pickup', () => {
+    expect(buildCheckoutPayload({ ...base, form: withWard, fulfillmentType: 'DELIVERY', tableToken: null })).toMatchObject({ deliveryZoneId: ZONE, deliveryWardCode: '26743' })
+    expect(buildCheckoutPayload({ ...base, form: withWard, fulfillmentType: 'PICKUP', tableToken: null })).not.toHaveProperty('deliveryWardCode')
+  })
+  it('is left out when no ward was chosen', () => {
+    expect(buildCheckoutPayload({ ...base, form: form({ deliveryWardCode: null }), fulfillmentType: 'DELIVERY', tableToken: null })).not.toHaveProperty('deliveryWardCode')
+  })
+})
+
 describe('checkoutFingerprint', () => {
   const make = (over: Partial<CartLine> = {}) =>
     buildCheckoutPayload({ ...base, lines: [line(over)], form: form(), fulfillmentType: 'PICKUP', tableToken: null })

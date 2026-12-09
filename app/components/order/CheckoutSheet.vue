@@ -5,9 +5,10 @@ import { formatVnd } from '#shared/money'
 import { CHECKOUT_LIMITS, checkoutInputSchema } from '#shared/schemas/checkout'
 import type { CartStaleDetails, CreateOrderResponse } from '#shared/types/order'
 import { buildCheckoutPayload, checkoutFingerprint, type CheckoutForm } from '~/utils/checkout-body'
+import { parsePlace, placeItems, placeLabel, placeValue } from '~/utils/delivery-place'
 import { uuidv4 } from '~/utils/uuid'
 
-interface Zone { id: string, name: string, feeVnd: number }
+interface Zone { id: string, name: string, feeVnd: number, wards: { code: string, name: string }[] }
 interface Notice { color: 'error' | 'warning', title: string, description?: string }
 
 const props = defineProps<{
@@ -30,7 +31,7 @@ const recent = useRecentOrders()
 const analytics = useAnalytics()
 const formRef = useTemplateRef<Form<CheckoutForm>>('formRef')
 
-const form = reactive<CheckoutForm>({ customer: { name: '', phone: '', address: '' }, deliveryZoneId: null, note: '' })
+const form = reactive<CheckoutForm>({ customer: { name: '', phone: '', address: '' }, deliveryZoneId: null, deliveryWardCode: null, note: '' })
 const mode = ref<FulfillmentType>('PICKUP')
 const submitting = ref(false)
 const paymentMethod = shallowRef<PaymentMethod>('PAY_ON_RECEIPT')
@@ -46,7 +47,16 @@ const modes = computed<{ value: FulfillmentType, label: string }[]>(() => {
 })
 
 const zone = computed(() => props.deliveryZones.find(item => item.id === form.deliveryZoneId) ?? null)
-const zoneItems = computed(() => props.deliveryZones.map(item => ({ label: `${item.name} · ${formatVnd(item.feeVnd)}`, value: item.id })))
+const placeOptions = computed(() => placeItems(props.deliveryZones))
+const placeFieldLabel = computed(() => placeLabel(props.deliveryZones))
+const placeModel = computed<string | undefined>({
+  get: () => placeValue(form.deliveryZoneId, form.deliveryWardCode ?? null, props.deliveryZones),
+  set: (value) => {
+    const choice = parsePlace(value, props.deliveryZones)
+    form.deliveryZoneId = choice?.zoneId ?? null
+    form.deliveryWardCode = choice?.wardCode ?? null
+  },
+})
 const deliveryFeeVnd = computed(() => (mode.value === 'DELIVERY' ? (zone.value?.feeVnd ?? 0) : 0))
 const totalVnd = computed(() => cart.subtotalVnd.value + deliveryFeeVnd.value)
 const canPayQr = computed(() => props.bankQrEnabled === true && totalVnd.value > 0)
@@ -62,10 +72,11 @@ const canSubmit = computed(() => props.acceptingOrders && modes.value.length > 0
 function hydrateForm() {
   Object.assign(form.customer, cart.customer.value)
   form.note = cart.note.value
-  const remembered = cart.deliveryZoneId.value
-  form.deliveryZoneId = props.deliveryZones.some(item => item.id === remembered)
-    ? remembered
-    : (props.deliveryZones.length === 1 ? props.deliveryZones[0]!.id : null)
+  const rememberedValue = placeValue(cart.deliveryZoneId.value, cart.deliveryWardCode.value, props.deliveryZones)
+  const options = placeItems(props.deliveryZones)
+  const choice = parsePlace(rememberedValue ?? (options.length === 1 ? options[0]!.value : undefined), props.deliveryZones)
+  form.deliveryZoneId = choice?.zoneId ?? null
+  form.deliveryWardCode = choice?.wardCode ?? null
   const wanted = atTable.value ? 'DINE_IN' : cart.fulfillmentType.value
   mode.value = modes.value.find(item => item.value === wanted)?.value ?? modes.value[0]?.value ?? 'PICKUP'
 }
@@ -80,7 +91,7 @@ watch(modes, () => {
 
 watch(form, () => {
   if (!cart.ready.value) return
-  cart.updateForm({ customer: { ...form.customer }, deliveryZoneId: form.deliveryZoneId, note: form.note })
+  cart.updateForm({ customer: { ...form.customer }, deliveryZoneId: form.deliveryZoneId, deliveryWardCode: form.deliveryWardCode ?? null, note: form.note })
 }, { deep: true })
 
 watch(mode, (value) => {
@@ -96,7 +107,7 @@ const payload = () => buildCheckoutPayload({
   deliveryFeeVnd: deliveryFeeVnd.value,
 })
 
-const FORM_FIELDS = ['customer', 'deliveryZoneId', 'tableToken', 'note']
+const FORM_FIELDS = ['customer', 'deliveryZoneId', 'deliveryWardCode', 'tableToken', 'note']
 
 // Same schema as the server, so inline errors and server errors always agree.
 function validate(): FormError[] {
@@ -325,14 +336,14 @@ function handleError(err: unknown) {
           </component>
 
           <template v-if="mode === 'DELIVERY'">
-            <ZFormField label="Khu vực giao" name="deliveryZoneId">
-              <ZSelect
-                aria-label="Khu vực giao"
+            <ZFormField :label="placeFieldLabel" name="deliveryZoneId">
+              <ZSearchSelect
+                v-model="placeModel"
+                :aria-label="placeFieldLabel"
                 size="lg"
-                placeholder="Chọn khu vực"
-                :items="zoneItems"
-                :model-value="form.deliveryZoneId ?? undefined"
-                @update:model-value="form.deliveryZoneId = $event ?? null"
+                :placeholder="`Chọn ${placeFieldLabel === 'Phường/Xã' ? 'Phường/Xã' : 'khu vực'}`"
+                search-placeholder="Tìm theo tên…"
+                :items="placeOptions"
               />
             </ZFormField>
             <ZFormField label="Địa chỉ chi tiết" name="customer.address">

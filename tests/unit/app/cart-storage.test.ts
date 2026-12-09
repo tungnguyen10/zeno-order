@@ -181,6 +181,17 @@ describe('idempotency key lifecycle', () => {
   })
 })
 
+describe('deliveryWardCode', () => {
+  it('reads a cart saved before the field existed as null (Review Focus #3)', () => {
+    const legacy = JSON.stringify({ version: 1, lines: [], pendingIdempotencyKey: null, pendingFingerprint: null, fulfillmentType: 'DELIVERY', customer: { name: 'Lan', phone: '0912345678', address: 'x' }, deliveryZoneId: 'z1', note: '' })
+    expect(parseStoredCart(legacy)).toMatchObject({ deliveryZoneId: 'z1', deliveryWardCode: null, fulfillmentType: 'DELIVERY' })
+  })
+  it('stores the ward with the form and keeps it after a successful order', () => {
+    const cart = updateForm(emptyCart(), { deliveryZoneId: 'z1', deliveryWardCode: '26743' })
+    expect(clearAfterSuccess(cart)).toMatchObject({ deliveryZoneId: 'z1', deliveryWardCode: '26743' })
+  })
+})
+
 describe('parseStoredCart / serializeCart (Review Focus #5)', () => {
   it('round-trips a cart', () => {
     const cart = updateForm(addLine(emptyCart(), teaLine({ quantity: 3 }), ids()), { fulfillmentType: 'PICKUP' })

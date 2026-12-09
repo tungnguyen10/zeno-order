@@ -30,10 +30,11 @@ export interface CartState {
   fulfillmentType: 'PICKUP' | 'DELIVERY' | null
   customer: { name: string, phone: string, address: string }
   deliveryZoneId: string | null
+  deliveryWardCode: string | null
   note: string
 }
 
-export type CartFormPatch = Partial<Pick<CartState, 'fulfillmentType' | 'customer' | 'deliveryZoneId' | 'note'>>
+export type CartFormPatch = Partial<Pick<CartState, 'fulfillmentType' | 'customer' | 'deliveryZoneId' | 'deliveryWardCode' | 'note'>>
 
 const staleReason = z.enum(['PRODUCT_UNAVAILABLE', 'OPTION_INVALID', 'PRICE_CHANGED'])
 const vnd = z.number().int().nonnegative()
@@ -63,6 +64,7 @@ const cartSchema = z.object({
     address: z.string().max(CHECKOUT_LIMITS.maxAddress),
   }),
   deliveryZoneId: z.string().max(64).nullable(),
+  deliveryWardCode: z.string().max(16).nullable().default(null),
   note: z.string().max(CHECKOUT_LIMITS.maxNote),
 })
 
@@ -75,6 +77,7 @@ export function emptyCart(): CartState {
     fulfillmentType: null,
     customer: { name: '', phone: '', address: '' },
     deliveryZoneId: null,
+    deliveryWardCode: null,
     note: '',
   }
 }
@@ -204,7 +207,7 @@ export function ensureIdempotency(state: CartState, fingerprint: string, newKey:
 }
 
 export function clearAfterSuccess(state: CartState): CartState {
-  return { ...emptyCart(), fulfillmentType: state.fulfillmentType, customer: state.customer, deliveryZoneId: state.deliveryZoneId }
+  return { ...emptyCart(), fulfillmentType: state.fulfillmentType, customer: state.customer, deliveryZoneId: state.deliveryZoneId, deliveryWardCode: state.deliveryWardCode }
 }
 
 export const cartCount = (state: CartState): number => state.lines.reduce((sum, line) => sum + line.quantity, 0)
