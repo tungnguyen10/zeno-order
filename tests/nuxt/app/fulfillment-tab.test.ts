@@ -11,9 +11,10 @@ const store = (overrides: Partial<StoreDetail> = {}): StoreDetail => ({
   id: 's1', orgId: 'o1', name: 'Quán', slug: 'quan', role: 'OWNER', isAcceptingOrders: true,
   dineInEnabled: true, pickupEnabled: true, deliveryEnabled: false, openingHours: null, pausedUntil: null, ...overrides,
 })
-const zone = (overrides = {}) => ({ id: 'z1', name: 'Quận 1', feeVnd: 15000, active: true, position: 0, ...overrides })
+const zone = (overrides = {}) => ({ id: 'z1', name: 'Quận 1', feeVnd: 15000, active: true, position: 0, wards: [], ...overrides })
 
 beforeEach(() => {
+  localStorage.clear()
   api.mockReset()
   api.mockImplementation(async (url: string) => (url.endsWith('/delivery-zones') ? { zones: [] } : {}))
 })
@@ -85,5 +86,60 @@ describe('SettingsFulfillmentTab', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
     expect(await screen.findByText(/Nhập phí giao hợp lệ/)).toBeTruthy()
     expect(api).not.toHaveBeenCalledWith('/api/stores/s1/delivery-zones', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('adds a zone from chosen wards with a shared fee and no typed name', async () => {
+    localStorage.setItem('zeno-ward-province', '79')
+    api.mockImplementation(async (url: string, options?: { method?: string }) => options?.method === 'POST'
+      ? zone({ name: 'Phường Bến Thành', wards: [{ code: '26743', name: 'Phường Bến Thành' }] })
+      : url.endsWith('/delivery-zones') ? { zones: [] } : {})
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    await fireEvent.click(await screen.findByRole('checkbox', { name: /Phường Bến Thành/ }))
+    await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), '15k')
+    await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/stores/s1/delivery-zones', { method: 'POST', body: { feeVnd: 15000, wardCodes: ['26743'] } }))
+  })
+
+  it('asks for a name or a ward before adding', async () => {
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    await fireEvent.update(screen.getByLabelText('Phí giao (đ)'), '15k')
+    await fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực' }))
+    expect(await screen.findByText('Nhập tên khu vực hoặc chọn phường/xã')).toBeTruthy()
+    expect(api).not.toHaveBeenCalledWith('/api/stores/s1/delivery-zones', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('shows how many wards a zone covers and offers wards for legacy zones', async () => {
+    api.mockImplementation(async (url: string) => (url.endsWith('/delivery-zones')
+      ? { zones: [zone({ id: 'z1', name: 'Trung tâm', wards: [{ code: '26743', name: 'Phường Bến Thành' }] }), zone({ id: 'z2', name: 'Cũ', position: 1 })] }
+      : {}))
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    expect(await screen.findByText(/1 phường\/xã/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sửa phường/xã' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Chọn phường/xã' })).toBeTruthy()
+  })
+
+  it('saves edited wards and regenerates an auto-generated name', async () => {
+    const auto = zone({ id: 'z1', name: 'Phường Bến Thành', wards: [{ code: '26743', name: 'Phường Bến Thành' }] })
+    api.mockImplementation(async (url: string, options?: { method?: string }) => options?.method === 'PATCH'
+      ? zone({ id: 'z1', name: 'Phường Bến Thành, Phường Sài Gòn', wards: [{ code: '26743', name: 'Phường Bến Thành' }, { code: '26740', name: 'Phường Sài Gòn' }] })
+      : url.endsWith('/delivery-zones') ? { zones: [auto] } : {})
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sửa phường/xã' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Phường Sài Gòn/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Lưu phường/xã' }))
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/stores/s1/delivery-zones/z1', {
+      method: 'PATCH',
+      body: { wardCodes: ['26743', '26740'], name: 'Phường Bến Thành, Phường Sài Gòn' },
+    }))
+  })
+
+  it('keeps a custom name when wards change', async () => {
+    const custom = zone({ id: 'z1', name: 'Trung tâm', wards: [{ code: '26743', name: 'Phường Bến Thành' }] })
+    api.mockImplementation(async (url: string, options?: { method?: string }) => options?.method === 'PATCH' ? custom : url.endsWith('/delivery-zones') ? { zones: [custom] } : {})
+    await renderSuspended(SettingsFulfillmentTab, { props: { store: store() } })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sửa phường/xã' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Phường Sài Gòn/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Lưu phường/xã' }))
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/stores/s1/delivery-zones/z1', { method: 'PATCH', body: { wardCodes: ['26743', '26740'] } }))
   })
 })
