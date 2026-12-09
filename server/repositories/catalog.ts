@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, isNull, or, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type { DbOrTx } from '../db/client'
-import { categories, deliveryZones, productOptionGroups, productOptionValues, products } from '../db/schema'
+import { categories, deliveryZones, deliveryZoneWards, productOptionGroups, productOptionValues, products } from '../db/schema'
 
 export interface CatalogScope {
   orgId: string
@@ -66,4 +66,22 @@ export async function countActiveZones(db: DbOrTx, scope: CatalogScope): Promise
     .from(deliveryZones)
     .where(and(inStore(deliveryZones, scope), eq(deliveryZones.active, true)))
   return row?.total ?? 0
+}
+
+export async function listZoneWardRows(db: DbOrTx, scope: CatalogScope, zoneIds: string[]) {
+  if (zoneIds.length === 0) return []
+  return db
+    .select()
+    .from(deliveryZoneWards)
+    .where(and(inStore(deliveryZoneWards, scope), inArray(deliveryZoneWards.zoneId, zoneIds)))
+}
+
+export function groupWardsByZone(rows: { zoneId: string, wardCode: string, wardName: string }[]): Map<string, { code: string, name: string }[]> {
+  const grouped = new Map<string, { code: string, name: string }[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.zoneId) ?? []
+    list.push({ code: row.wardCode, name: row.wardName })
+    grouped.set(row.zoneId, list)
+  }
+  return grouped
 }

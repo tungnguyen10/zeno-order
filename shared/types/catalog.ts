@@ -62,7 +62,7 @@ export interface PublicMenu {
 
 export interface PublicFulfillment {
   modes: PublicModes
-  deliveryZones: { id: string, name: string, feeVnd: number }[]
+  deliveryZones: { id: string, name: string, feeVnd: number, wards: ZoneWardDTO[] }[]
   table: { displayName: string } | null
   tableError: 'INVALID_TABLE' | null
 }
@@ -106,12 +106,18 @@ export interface ProductDTO {
   optionGroups: OptionGroupDTO[]
 }
 
+export interface ZoneWardDTO {
+  code: string
+  name: string
+}
+
 export interface DeliveryZoneDTO {
   id: string
   name: string
   feeVnd: number
   active: boolean
   position: number
+  wards: ZoneWardDTO[]
 }
 
 export interface TableDTO {
