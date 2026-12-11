@@ -11,6 +11,12 @@ export interface ReorderPlan {
   skipped: number
 }
 
+/** Menu link that keeps the dine-in table: the server stores only a hash of the table token. */
+export function menuUrl(slug: string, tableToken?: string | null): string {
+  const base = `/s/${encodeURIComponent(slug)}`
+  return tableToken ? `${base}?t=${encodeURIComponent(tableToken)}` : base
+}
+
 /** Rebuilds cart lines from a past order against the current menu, dropping anything no longer orderable. */
 export function planReorder(items: readonly RecentOrderItem[], products: readonly PublicProduct[]): ReorderPlan {
   const byId = new Map(products.map(product => [product.id, product]))

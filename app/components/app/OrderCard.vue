@@ -1,23 +1,20 @@
 <script setup lang="ts">
-import { paymentTone } from '~/utils/order-view'
+import { orderPlaceLabel, paymentTone } from '~/utils/order-view'
 import { formatAge } from '~/utils/time-ago'
 import type { OrderStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
-import { FULFILLMENT_LABELS, PAYMENT_STATUS_LABELS, canMarkCashPaid, primaryAction } from '#shared/order-flow'
+import { PAYMENT_STATUS_LABELS, canCompleteWithCash, canMarkCashPaid, primaryAction } from '#shared/order-flow'
 import type { BoardOrder } from '#shared/types/orders'
 
 const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number }>()
-const emit = defineEmits<{ advance: [status: OrderStatus], markPaid: [], open: [] }>()
+const emit = defineEmits<{ advance: [status: OrderStatus, collectCash?: boolean], markPaid: [], open: [] }>()
 
 const MAX_LINES = 3
 const action = computed(() => primaryAction(props.order))
-const canPay = computed(() => canMarkCashPaid(props.order))
-const where = computed(() => {
-  const { fulfillmentType, tableName, deliveryWardName, deliveryZoneName } = props.order
-  if (fulfillmentType === 'DINE_IN' && tableName) return `${FULFILLMENT_LABELS.DINE_IN} · ${tableName}`
-  const place = fulfillmentType === 'DELIVERY' ? (deliveryWardName ?? deliveryZoneName) : null
-  return place ? `${FULFILLMENT_LABELS.DELIVERY} · ${place}` : FULFILLMENT_LABELS[fulfillmentType]
-})
+// Đơn trả khi nhận ở bước cuối: một chạm vừa thu tiền vừa hoàn tất, để không còn đơn đã giao mà quên thu.
+const collectAndComplete = computed(() => canCompleteWithCash(props.order))
+const canPay = computed(() => canMarkCashPaid(props.order) && !collectAndComplete.value)
+const where = computed(() => orderPlaceLabel(props.order))
 const lines = computed(() => props.order.items.slice(0, MAX_LINES))
 const hidden = computed(() => Math.max(0, props.order.items.length - MAX_LINES))
 const contact = computed(() => [props.order.customerName, props.order.customerPhone].filter(Boolean).join(' · '))
@@ -45,6 +42,7 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
             <span>{{ formatAge(order.createdAt, now) }}</span>
           </span>
           <span v-if="contact" class="block text-sm text-muted">{{ contact }}</span>
+          <AppOrderFlags :flags="order.flags" />
           <span class="flex flex-col gap-1">
             <span v-for="item in lines" :key="item.id" class="block text-base text-default">
               <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
@@ -57,8 +55,29 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
         </button>
 
         <div v-if="action || canPay" class="flex flex-col gap-2">
+          <template v-if="action && collectAndComplete">
+            <ZButton
+              size="lg"
+              block
+              icon="i-lucide-banknote"
+              :loading="busy"
+              :disabled="busy"
+              @click="emit('advance', action.nextStatus, true)"
+            >
+              Thu {{ formatVnd(order.totalVnd) }} · {{ action.label }}
+            </ZButton>
+            <ZButton
+              variant="secondary"
+              size="lg"
+              block
+              :disabled="busy"
+              @click="emit('advance', action.nextStatus)"
+            >
+              {{ action.label }} (chưa thu)
+            </ZButton>
+          </template>
           <ZButton
-            v-if="action"
+            v-else-if="action"
             size="lg"
             block
             :loading="busy"

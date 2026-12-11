@@ -1,13 +1,20 @@
+import type { GuestCancelNotice } from '#shared/types/orders'
+import { createChime } from '~/utils/chime'
 import { detectNewOrderIds } from '~/utils/order-board'
 
 const SOUND_KEY = 'zeno:board-sound'
 
-export function useOrderAlerts(newOrderIds: Ref<string[]>, resetKey: Ref<string | null>, ready: Ref<boolean> = ref(true)) {
+export function useOrderAlerts(
+  newOrderIds: Ref<string[]>,
+  resetKey: Ref<string | null>,
+  ready: Ref<boolean> = ref(true),
+  guestCancels: Ref<GuestCancelNotice[]> = ref([]),
+) {
   const toast = useToast()
   const soundOn = ref(true)
   let seen: Set<string> | null = null
+  let seenCancels: Set<string> | null = null
   let userActive = false
-  let audio: AudioContext | null = null
 
   const markActive = () => {
     userActive = true
@@ -22,32 +29,11 @@ export function useOrderAlerts(newOrderIds: Ref<string[]>, resetKey: Ref<string 
   onBeforeUnmount(() => {
     window.removeEventListener('pointerdown', markActive)
     window.removeEventListener('keydown', markActive)
-    void audio?.close()
+    chime.close()
   })
 
-  function beep() {
-    try {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!Ctor) return
-      audio ??= new Ctor()
-      void audio.resume()
-      const start = audio.currentTime
-      const osc = audio.createOscillator()
-      const gain = audio.createGain()
-      osc.type = 'sine'
-      osc.frequency.setValueAtTime(880, start)
-      osc.frequency.setValueAtTime(1175, start + 0.15)
-      gain.gain.setValueAtTime(0.0001, start)
-      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02)
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4)
-      osc.connect(gain).connect(audio.destination)
-      osc.start(start)
-      osc.stop(start + 0.45)
-    }
-    catch {
-      // Âm báo là phụ; thiếu WebAudio không được làm hỏng board.
-    }
-  }
+  const chime = createChime()
+  const beep = () => chime.play('new')
 
   function toggleSound() {
     markActive()
@@ -59,6 +45,7 @@ export function useOrderAlerts(newOrderIds: Ref<string[]>, resetKey: Ref<string 
 
   watch(resetKey, () => {
     seen = null
+    seenCancels = null
   })
 
   watch([newOrderIds, ready], ([ids, loaded]) => {
@@ -68,6 +55,19 @@ export function useOrderAlerts(newOrderIds: Ref<string[]>, resetKey: Ref<string 
     if (fresh.length === 0) return
     toast.add({ color: 'info', icon: 'i-lucide-bell-ring', title: fresh.length === 1 ? 'Có 1 đơn mới' : `Có ${fresh.length} đơn mới` })
     if (soundOn.value && userActive) beep()
+  })
+
+  // Khách tự hủy: báo riêng, âm khác đơn mới, để bếp bỏ phiếu đã in. Lần tải đầu chỉ ghi nhận, không báo.
+  watch([guestCancels, ready], ([cancels, loaded]) => {
+    if (!loaded) return
+    const ids = cancels.map(item => item.id)
+    const fresh = new Set(detectNewOrderIds(seenCancels, ids))
+    seenCancels = new Set(ids)
+    if (fresh.size === 0) return
+    for (const item of cancels.filter(cancel => fresh.has(cancel.id))) {
+      toast.add({ color: 'warning', icon: 'i-lucide-ban', title: `Đơn #${item.publicCode} khách đã hủy`, description: 'Bỏ phiếu đã in, không làm món.' })
+    }
+    if (soundOn.value && userActive) chime.play('cancel')
   })
 
   return { soundOn, toggleSound }

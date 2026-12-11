@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const allNavItems: { label: string, to: string, icon: string, ownerOnly?: boolean }[] = [
   { label: 'Đơn hàng', to: '/app/orders', icon: 'i-lucide-receipt' },
+  { label: 'Bếp', to: '/app/kitchen', icon: 'i-lucide-chef-hat' },
   { label: 'Thực đơn', to: '/app/menu', icon: 'i-lucide-utensils-crossed' },
   { label: 'Báo cáo', to: '/app/reports', icon: 'i-lucide-chart-column' },
   { label: 'Nhân viên', to: '/app/team', icon: 'i-lucide-users', ownerOnly: true },
@@ -8,8 +9,13 @@ const allNavItems: { label: string, to: string, icon: string, ownerOnly?: boolea
   { label: 'Cài đặt', to: '/app/settings', icon: 'i-lucide-settings' },
 ]
 const { activeStore } = useActiveStore()
+// Trang như màn bếp cần cả bề ngang trên tablet; các trang khác giữ cột nội dung hẹp cho dễ đọc.
+const { active: focus } = useFocusMode()
+const route = useRoute()
+const wide = computed(() => route.meta.wide === true)
 const navItems = computed(() => allNavItems.filter(item => !item.ownerOnly || activeStore.value?.role === 'OWNER'))
-const bottomNavItems = computed(() => navItems.value.filter(item => item.to !== '/app/team'))
+// Thanh dưới tối đa 5 mục: "Bếp" chỉ ở thanh bên và có nút vào từ trang Đơn hàng.
+const bottomNavItems = computed(() => navItems.value.filter(item => item.to !== '/app/team' && item.to !== '/app/kitchen'))
 const { count: reconciliationCount, refresh: refreshBadge } = useReconciliationBadge()
 let badgeTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -21,13 +27,14 @@ watch(() => activeStore.value?.id, () => { void refreshBadge() })
 </script>
 
 <template>
-  <div class="min-h-dvh bg-default md:grid md:grid-cols-[16rem_minmax(0,1fr)]">
+  <div class="min-h-dvh bg-default" :class="focus ? '' : 'md:grid md:grid-cols-[16rem_minmax(0,1fr)]'">
     <a
       href="#main"
       class="sr-only z-50 rounded-md bg-primary px-4 py-3 font-medium text-(--zeno-on-primary) focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
     >Bỏ qua tới nội dung</a>
 
     <aside
+      v-if="!focus"
       class="sticky top-0 z-20 flex items-center gap-3 border-b border-default bg-default/95 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur md:h-dvh md:flex-col md:items-stretch md:gap-6 md:border-b-0 md:border-r md:bg-(--zeno-surface) md:px-4 md:py-6 md:backdrop-blur-none"
     >
       <div class="hidden md:block">
@@ -51,11 +58,20 @@ watch(() => activeStore.value?.id, () => { void refreshBadge() })
       <AppAccountMenu class="shrink-0 md:mt-auto" />
     </aside>
 
-    <main id="main" tabindex="-1" class="mx-auto w-full max-w-5xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 outline-none md:px-8 md:pb-12 md:pt-8">
+    <main
+      id="main"
+      tabindex="-1"
+      class="mx-auto w-full px-4 outline-none md:pb-12 md:pt-8"
+      :class="[
+        wide ? 'max-w-[110rem] md:px-5' : 'max-w-5xl md:px-8',
+        focus ? 'pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] md:pt-4' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5',
+      ]"
+    >
       <slot />
     </main>
 
     <nav
+      v-if="!focus"
       data-testid="bottom-nav"
       aria-label="Điều hướng chính"
       class="fixed inset-x-0 bottom-0 z-20 border-t border-default bg-default/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"

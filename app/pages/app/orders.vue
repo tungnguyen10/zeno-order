@@ -13,7 +13,7 @@ const publicUrl = computed(() => (activeStore.value ? `${config.public.appBaseUr
 
 const board = useOrderBoard(storeId)
 const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds } = board
-const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null))
+const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null), board.guestCancels)
 
 // Auto-print newly arrived orders when enabled, mirroring the sound-alert detection (no print on first load).
 const printer = usePrinter()
@@ -56,6 +56,9 @@ const EMPTY: Record<string, string> = {
   <div class="flex flex-col gap-4">
     <AppPageHeader title="Đơn hàng" description="Theo dõi và xử lý đơn của quán.">
       <template #actions>
+        <ZButton variant="secondary" icon="i-lucide-chef-hat" to="/app/kitchen">
+          Màn hình bếp
+        </ZButton>
         <AppPushToggle />
         <AppPrinterControl />
         <ZButton
@@ -94,7 +97,7 @@ const EMPTY: Record<string, string> = {
             :order="order"
             :now="now"
             :busy="busyIds.has(order.id)"
-            @advance="status => board.advance(order, status)"
+            @advance="(status, collectCash) => board.advance(order, status, { collectCash })"
             @mark-paid="board.markPaid(order)"
             @open="detailId = order.id"
           />

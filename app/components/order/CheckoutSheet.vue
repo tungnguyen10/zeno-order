@@ -151,6 +151,7 @@ async function submit() {
         quantity: line.quantity,
         note: line.note,
       })),
+      ...(mode.value === 'DINE_IN' && props.tableToken ? { tableToken: props.tableToken } : {}),
     })
     // Conversion event, no PII: value, fulfillment, payment method and item count only.
     analytics.track('order_placed', {
@@ -220,7 +221,10 @@ function handleError(err: unknown) {
       notice.value = { color: 'warning', title: 'Khu vực giao hàng không còn được hỗ trợ', description: 'Hãy chọn khu vực khác.' }
       return emit('refresh')
     case 'RATE_LIMITED':
-      notice.value = { color: 'warning', title: 'Bạn đặt quá nhanh', description: 'Vui lòng thử lại sau ít phút.' }
+      // Giới hạn theo bàn/SĐT mang lý do riêng; lời nhắn server đã nói rõ cần làm gì.
+      notice.value = error.details && typeof error.details === 'object' && 'reason' in error.details
+        ? { color: 'warning', title: 'Chưa đặt thêm được', description: error.message }
+        : { color: 'warning', title: 'Bạn đặt quá nhanh', description: 'Vui lòng thử lại sau ít phút.' }
       return
     default:
       notice.value = { color: 'error', title: 'Chưa gửi được đơn', description: 'Bấm "Đặt món" để thử lại. Đơn sẽ không bị đặt trùng.' }

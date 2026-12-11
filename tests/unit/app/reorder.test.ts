@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PublicProduct } from '#shared/types/catalog'
-import { planReorder } from '../../../app/utils/reorder'
+import { menuUrl, planReorder } from '../../../app/utils/reorder'
 import type { RecentOrderItem } from '../../../app/utils/recent-orders'
 
 const product = (over: Partial<PublicProduct> = {}): PublicProduct => ({
@@ -87,5 +87,18 @@ describe('planReorder', () => {
     )
     expect(plan).toMatchObject({ added: 2, skipped: 1 })
     expect(plan.lines.map(line => line.productId)).toEqual(['p1', 'p2'])
+  })
+})
+
+describe('menuUrl', () => {
+  it('keeps the table token so a dine-in guest returns to the same table', () => {
+    expect(menuUrl('quan-a')).toBe('/s/quan-a')
+    expect(menuUrl('quan-a', null)).toBe('/s/quan-a')
+    expect(menuUrl('quan-a', 'tok_A-1')).toBe('/s/quan-a?t=tok_A-1')
+  })
+
+  it('escapes the slug and the token so neither can break out of the URL', () => {
+    expect(menuUrl('quán a', 'a&b=c')).toBe('/s/qu%C3%A1n%20a?t=a%26b%3Dc')
+    expect(menuUrl('quan-a', '')).toBe('/s/quan-a')
   })
 })
