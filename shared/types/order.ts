@@ -73,4 +73,7 @@ export interface PublicOrderView {
   createdAt: string
   store: { name: string, slug: string }
   qr: PaymentQr | null
+  /** Pending bank transfer that the store confirms by hand (no SePay). */
+  manualConfirm: boolean
+  transferReportedAt: string | null
 }

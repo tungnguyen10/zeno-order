@@ -10,7 +10,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { token: 'test-token' } }))
 let currentOrder: PublicOrderView
 registerEndpoint('/api/public/orders/test-token', () => currentOrder)
 function order(paymentStatus: PaymentStatus): PublicOrderView {
-  return { publicCode: 'ABC123', status: 'AWAITING_PAYMENT', paymentStatus, paymentMethod: 'BANK_QR', fulfillmentType: 'PICKUP', tableLabel: null, deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000, createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null }
+  return { publicCode: 'ABC123', status: 'AWAITING_PAYMENT', paymentStatus, paymentMethod: 'BANK_QR', fulfillmentType: 'PICKUP', tableLabel: null, deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000, createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, manualConfirm: false, transferReportedAt: null }
 }
 describe('tracking payment status', () => {
   it('exposes loading as a named status inside the main landmark', async () => {
