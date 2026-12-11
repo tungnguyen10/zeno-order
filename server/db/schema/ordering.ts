@@ -38,6 +38,7 @@ export const orders = pgTable('orders', {
   paymentStatus: paymentStatus('payment_status').notNull(),
   idempotencyKey: uuid('idempotency_key').notNull(),
   latePayment: boolean('late_payment').notNull().default(false),
+  transferReportedAt: timestamp('transfer_reported_at', { withTimezone: true }),
   ...timestamps,
 }, t => [
   unique('orders_guest_token_hash_uq').on(t.guestTokenHash),

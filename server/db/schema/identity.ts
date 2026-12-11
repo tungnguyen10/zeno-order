@@ -54,6 +54,8 @@ export const stores = pgTable('stores', {
   openingHours: jsonb('opening_hours').$type<OpeningHours>(),
   // A manual "pause until" that overrides the schedule while in the future.
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
+  // Owner takes bank transfers and confirms them by hand when no SePay integration is active.
+  manualTransferEnabled: boolean('manual_transfer_enabled').notNull().default(false),
   ...timestamps,
 }, t => [
   unique('stores_org_id_id_uq').on(t.orgId, t.id),
@@ -67,6 +69,7 @@ export const storeMembers = pgTable('store_members', {
   userId: text('user_id').notNull().references(() => userProfiles.userId),
   role: storeRole('role').notNull(),
   status: memberStatus('status').notNull().default('ACTIVE'),
+  canConfirmTransfers: boolean('can_confirm_transfers').notNull().default(false),
   ...timestamps,
 }, t => [
   unique('store_members_store_user_uq').on(t.storeId, t.userId),

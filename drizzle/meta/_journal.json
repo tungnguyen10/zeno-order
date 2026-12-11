@@ -78,6 +78,13 @@
       "when": 1796811779172,
       "tag": "0010_delivery_zone_wards",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796963542561,
+      "tag": "0011_manual_bank_transfer",
+      "breakpoints": true
     }
   ]
 }
