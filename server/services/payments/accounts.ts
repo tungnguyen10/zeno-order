@@ -7,7 +7,7 @@ import type { PaymentAccountCheck, PaymentAccountDto, PaymentAccountField, Payme
 import type { StoreContext } from '../../auth/guards'
 import type { Db, DbOrTx } from '../../db/client'
 import { isUniqueViolation } from '../../db/errors'
-import { integrationAccounts, sepayIntegrations, storePaymentAccounts } from '../../db/schema'
+import { integrationAccounts, sepayIntegrations, storePaymentAccounts, stores } from '../../db/schema'
 import { AppError, zodIssues } from '../../utils/errors'
 import { parseWith } from '../../utils/validation'
 import { paymentAccountRevision } from './account-revision'
@@ -178,6 +178,8 @@ export async function confirmAccountQr(db: Db, ctx: StoreContext, accountId: str
       throw new AppError('STATUS_CONFLICT', 'Thông tin tài khoản đã thay đổi, hãy kiểm tra lại mã QR')
     }
     await tx.update(storePaymentAccounts).set({ qrCheckedAt: now, updatedAt: now }).where(eq(storePaymentAccounts.id, row.id))
+    await tx.update(stores).set({ manualTransferEnabled: true, updatedAt: now })
+      .where(and(eq(stores.orgId, ctx.orgId), eq(stores.id, ctx.storeId)))
     await verifyAccountIfIntegrationActive(tx, ctx.orgId, row.id, now)
     const [fresh] = await tx.select().from(storePaymentAccounts).where(eq(storePaymentAccounts.id, row.id))
     return toDto(tx, fresh!)

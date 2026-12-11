@@ -1118,7 +1118,7 @@ describe('payment setup routes (owner only)', () => {
       const res = await call(method, `/api/stores/${ids.storeA2}/payment-accounts/${refs.accountA1}${suffix}`, tokens.ownerA, method === 'PATCH' ? { accountHolder: 'X Y' } : suffix === '/confirm-qr' ? { revision: 'a'.repeat(64) } : undefined)
       expect(res).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
     }
-    expect((await call('GET', `/api/stores/${ids.storeA2}/payment-accounts`, tokens.ownerA)).body).toEqual({ account: null })
+    expect((await call('GET', `/api/stores/${ids.storeA2}/payment-accounts`, tokens.ownerA)).body).toEqual({ account: null, manualTransferEnabled: false })
   })
 
   it('a malformed account id is 404, not 400/500', async () => {
