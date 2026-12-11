@@ -5,7 +5,7 @@ import { applyStatus, detectNewOrderIds, emptyCounts, mergePage, shiftCounts } f
 const order = (id: string, status: BoardOrder['status'] = 'NEW'): BoardOrder => ({
   id, publicCode: id.toUpperCase(), status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
   latePayment: false, tableName: null, customerName: null, customerPhone: null, address: null, notes: null,
-  totalVnd: 10_000, createdAt: '2026-11-01T00:00:00.000Z', items: [],
+  totalVnd: 10_000, createdAt: '2026-11-01T00:00:00.000Z', transfer: null, items: [],
 })
 
 describe('detectNewOrderIds', () => {

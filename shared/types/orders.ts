@@ -11,6 +11,13 @@ export interface BoardOrderItem {
   lineTotalVnd: number
 }
 
+export interface BoardTransfer {
+  /** True when no SePay integration is active, so a person must confirm. */
+  manual: boolean
+  reportedAt: string | null
+  paymentCode: string | null
+}
+
 export interface BoardOrder {
   id: string
   publicCode: string
@@ -28,6 +35,7 @@ export interface BoardOrder {
   notes: string | null
   totalVnd: number
   createdAt: string
+  transfer: BoardTransfer | null
   items: BoardOrderItem[]
 }
 
@@ -37,6 +45,7 @@ export interface BoardResponse {
   counts: Record<BoardTab, number>
   newOrderIds: string[]
   serverTime: string
+  canConfirmTransfers: boolean
 }
 
 export interface OrderEventView {

@@ -6,7 +6,7 @@ import type { OrderDetailResponse } from '#shared/types/orders'
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => api)
 function detail(id: string): OrderDetailResponse {
-  return { order: { id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: '0912345678', address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] }, events: [], payment: null }
+  return { order: { id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: '0912345678', address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), transfer: null, items: [] }, events: [], payment: null }
 }
 beforeEach(() => api.mockReset())
 describe('order details', () => {
