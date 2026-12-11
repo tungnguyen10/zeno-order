@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import type { OrderStatus } from '../../shared/enums'
 import type { BoardTab } from '../../shared/order-flow'
 import type { StoreContext } from '../../server/auth/guards'
 import { closeDb, getDb } from '../../server/db/client'
+import { paymentAttempts, stores } from '../../server/db/schema'
 import { insertOrderEvent } from '../../server/repositories/orders'
 import { decodeCursor, encodeCursor, getOrderDetail, listBoard } from '../../server/services/ordering/board'
 import { resetDb } from '../support/db'
 import { addStaff, createTenant } from '../support/fixtures'
 import { createOrderItem, createOrderRow, createPaymentRow } from '../support/order-fixtures'
+import { createPaymentAccount, ownerCtx, setupBankQr } from '../support/payment-fixtures'
 
 type Tenant = Awaited<ReturnType<typeof createTenant>>
 const ctxOf = (tenant: Tenant, role: 'OWNER' | 'STAFF' = 'OWNER', userId = tenant.owner.userId): StoreContext => ({
@@ -172,7 +174,78 @@ describe('listBoard pagination', () => {
   })
 })
 
+async function pendingTransferOrder(t: Tenant, accountId: string, paymentCode: string, over: Partial<Parameters<typeof createOrderRow>[1]> = {}) {
+  const order = await createOrderRow(t.store, { paymentMethod: 'BANK_QR', status: 'AWAITING_PAYMENT', paymentStatus: 'PENDING', ...over })
+  await getDb().insert(paymentAttempts).values({
+    orgId: t.org.id, storeId: t.store.id, orderId: order.id, accountId,
+    bankCode: 'VCB', accountNumber: '9988776655', accountHolder: 'NGUYEN VAN A',
+    paymentCode, transferContent: paymentCode, expectedAmountVnd: 50_000, expiresAt: new Date(Date.now() + 900_000),
+  })
+  return order
+}
+
+describe('listBoard manual transfer', () => {
+  it('exposes manual transfer details and the viewer permission on the awaiting tab', async () => {
+    const t = await createTenant('bt1')
+    const account = await createPaymentAccount(t.store, { qrCheckedAt: new Date() })
+    await getDb().update(stores).set({ manualTransferEnabled: true }).where(eq(stores.id, t.store.id))
+    await pendingTransferOrder(t, account.id, 'ZOABCD1234', { transferReportedAt: new Date('2026-12-10T03:00:00Z') })
+    const staff = await addStaff(t.store)
+
+    const asOwner = await listBoard(getDb(), ownerCtx(t), { tab: 'awaiting_payment' })
+    expect(asOwner.canConfirmTransfers).toBe(true)
+    expect(asOwner.orders[0]!.transfer).toEqual({ manual: true, reportedAt: '2026-12-10T03:00:00.000Z', paymentCode: 'ZOABCD1234' })
+
+    const asStaff = await listBoard(getDb(), ctxOf(t, 'STAFF', staff.userId), { tab: 'awaiting_payment' })
+    expect(asStaff.canConfirmTransfers).toBe(false)
+    expect(asStaff.orders[0]!.transfer).toMatchObject({ manual: true, paymentCode: 'ZOABCD1234' })
+  })
+
+  it('marks the transfer as automatic when SePay is active, and is null for other orders', async () => {
+    const t = await createTenant('bt2')
+    const { account } = await setupBankQr(t.store)
+    const qr = await pendingTransferOrder(t, account.id, 'ZOAUTO0001')
+    const cash = await createOrderRow(t.store, { status: 'AWAITING_PAYMENT', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID' })
+    const fresh = await createOrderRow(t.store, { status: 'NEW' })
+
+    const board = await listBoard(getDb(), ownerCtx(t), { tab: 'awaiting_payment' })
+    const byId = new Map(board.orders.map(o => [o.id, o]))
+    expect(byId.get(qr.id)!.transfer).toEqual({ manual: false, reportedAt: null, paymentCode: 'ZOAUTO0001' })
+    expect(byId.get(cash.id)?.transfer ?? null).toBeNull()
+    expect((await listBoard(getDb(), ownerCtx(t), { tab: 'new' })).orders.find(o => o.id === fresh.id)!.transfer).toBeNull()
+  })
+
+  it('uses the latest attempt code and does not leak codes across stores', async () => {
+    const a = await createTenant('bt3')
+    const b = await createTenant('bt4')
+    const accountA = await createPaymentAccount(a.store, { qrCheckedAt: new Date() })
+    await getDb().update(stores).set({ manualTransferEnabled: true }).where(eq(stores.id, a.store.id))
+    const order = await pendingTransferOrder(a, accountA.id, 'ZOOLD00001')
+    await getDb().update(paymentAttempts).set({ status: 'SUPERSEDED' }).where(eq(paymentAttempts.orderId, order.id))
+    await getDb().insert(paymentAttempts).values({
+      orgId: a.org.id, storeId: a.store.id, orderId: order.id, accountId: accountA.id,
+      bankCode: 'VCB', accountNumber: '9988776655', accountHolder: 'NGUYEN VAN A',
+      paymentCode: 'ZONEW00002', transferContent: 'ZONEW00002', expectedAmountVnd: 50_000,
+      expiresAt: new Date(Date.now() + 900_000), createdAt: new Date(Date.now() + 1000),
+    })
+    const board = await listBoard(getDb(), ownerCtx(a), { tab: 'awaiting_payment' })
+    expect(board.orders[0]!.transfer!.paymentCode).toBe('ZONEW00002')
+    expect((await listBoard(getDb(), ownerCtx(b), { tab: 'awaiting_payment' })).orders).toEqual([])
+  })
+})
+
 describe('getOrderDetail', () => {
+  it('includes the manual transfer details for a pending QR order', async () => {
+    const t = await createTenant('bt5')
+    const account = await createPaymentAccount(t.store, { qrCheckedAt: new Date() })
+    await getDb().update(stores).set({ manualTransferEnabled: true }).where(eq(stores.id, t.store.id))
+    const order = await pendingTransferOrder(t, account.id, 'ZODETAIL01', { transferReportedAt: new Date('2026-12-10T03:00:00Z') })
+    const detail = await getOrderDetail(getDb(), ownerCtx(t), order.id)
+    expect(detail.order.transfer).toEqual({ manual: true, reportedAt: '2026-12-10T03:00:00.000Z', paymentCode: 'ZODETAIL01' })
+    const cash = await createOrderRow(t.store, { status: 'NEW' })
+    expect((await getOrderDetail(getDb(), ownerCtx(t), cash.id)).order.transfer).toBeNull()
+  })
+
   it('returns the order, events in chronological order with actor names, and the payment', async () => {
     const a = await createTenant('detail')
     const staff = await addStaff(a.store)

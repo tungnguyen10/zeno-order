@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { PushSubscriptionInput } from '#shared/schemas/push'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
@@ -20,9 +20,15 @@ export async function removeSubscription(db: DbOrTx, ctx: StoreContext, endpoint
     .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.orgId, ctx.orgId), eq(pushSubscriptions.storeId, ctx.storeId)))
 }
 
-export async function listStoreSubscriptions(db: DbOrTx, scope: { orgId: string, storeId: string }) {
+/** `userIds` narrows the devices to those users; an empty list selects nobody. */
+export async function listStoreSubscriptions(db: DbOrTx, scope: { orgId: string, storeId: string }, userIds?: string[]) {
+  if (userIds && userIds.length === 0) return []
   return db
     .select()
     .from(pushSubscriptions)
-    .where(and(eq(pushSubscriptions.orgId, scope.orgId), eq(pushSubscriptions.storeId, scope.storeId)))
+    .where(and(
+      eq(pushSubscriptions.orgId, scope.orgId),
+      eq(pushSubscriptions.storeId, scope.storeId),
+      userIds ? inArray(pushSubscriptions.userId, userIds) : undefined,
+    ))
 }

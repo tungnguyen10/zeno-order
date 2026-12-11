@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import type { UpdateStoreInput } from '#shared/schemas/identity'
 import type { StoreDetail } from '#shared/types/identity'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
-import { stores } from '../../db/schema'
+import { storePaymentAccounts, stores } from '../../db/schema'
 import { AppError } from '../../utils/errors'
 
 type StoreRow = typeof stores.$inferSelect
@@ -21,6 +21,7 @@ function toDetail(row: StoreRow, ctx: StoreContext): StoreDetail {
     deliveryEnabled: row.deliveryEnabled,
     openingHours: row.openingHours ?? null,
     pausedUntil: row.pausedUntil ? row.pausedUntil.toISOString() : null,
+    manualTransferEnabled: row.manualTransferEnabled,
   }
 }
 
@@ -33,6 +34,15 @@ export async function getStoreDetail(db: DbOrTx, ctx: StoreContext): Promise<Sto
 }
 
 export async function updateStore(db: DbOrTx, ctx: StoreContext, patch: UpdateStoreInput): Promise<StoreDetail> {
+  if (patch.manualTransferEnabled === true) {
+    const [checked] = await db.select({ id: storePaymentAccounts.id }).from(storePaymentAccounts).where(and(
+      eq(storePaymentAccounts.orgId, ctx.orgId),
+      eq(storePaymentAccounts.storeId, ctx.storeId),
+      eq(storePaymentAccounts.isActive, true),
+      isNotNull(storePaymentAccounts.qrCheckedAt),
+    )).limit(1)
+    if (!checked) throw new AppError('VALIDATION_FAILED', 'Cần kiểm tra tài khoản nhận tiền trước', { field: 'manualTransferEnabled' })
+  }
   const [row] = await db
     .update(stores)
     .set({ ...patch, updatedAt: new Date() })

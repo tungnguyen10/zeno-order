@@ -51,4 +51,9 @@ describe('updateStoreInputSchema', () => {
   it('strips unknown fields such as slug or orgId', () => {
     expect(updateStoreInputSchema.parse({ name: 'Quán B', orgId: 'x', slug: 'y' })).toEqual({ name: 'Quán B' })
   })
+
+  it('accepts manualTransferEnabled on its own', () => {
+    expect(updateStoreInputSchema.parse({ manualTransferEnabled: false })).toEqual({ manualTransferEnabled: false })
+    expect(updateStoreInputSchema.safeParse({ manualTransferEnabled: 'yes' }).success).toBe(false)
+  })
 })

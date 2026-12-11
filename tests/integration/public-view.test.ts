@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { checkoutInputSchema, type CheckoutBody } from '#shared/schemas/checkout'
 import { closeDb, getDb } from '../../server/db/client'
-import { orders } from '../../server/db/schema'
+import { orders, stores } from '../../server/db/schema'
 import { createOrder } from '../../server/services/ordering/create-order'
 import { getPublicOrderView } from '../../server/services/ordering/public-view'
 import { AppError } from '../../server/utils/errors'
@@ -10,6 +10,7 @@ import { deliveryBody, dineInBody, openStore, pickupBody, seedMenu, teaItem, typ
 import { resetDb } from '../support/db'
 import { addZoneWards, createTenant } from '../support/fixtures'
 import { findForbiddenKeys } from '../support/json'
+import { createPaymentAccount, setupBankQr } from '../support/payment-fixtures'
 
 let tenant: Awaited<ReturnType<typeof createTenant>>
 let menu: SeededMenu
@@ -58,6 +59,8 @@ describe('getPublicOrderView', () => {
       createdAt: expect.any(String),
       store: { name: tenant.store.name, slug: tenant.store.slug },
       qr: null,
+      manualConfirm: false,
+      transferReportedAt: null,
     })
 
     expect(findForbiddenKeys(view)).toEqual([])
@@ -82,6 +85,25 @@ describe('getPublicOrderView', () => {
     const { response } = await place(pickupBody(menu))
     await getDb().update(orders).set({ status: 'PREPARING' }).where(eq(orders.publicCode, response.publicCode))
     expect((await getPublicOrderView(getDb(), response.guestToken)).status).toBe('PREPARING')
+  })
+
+  it('flags a pending manual-transfer order and shows when the customer reported it', async () => {
+    await createPaymentAccount(tenant.store, { qrCheckedAt: new Date() })
+    await getDb().update(stores).set({ manualTransferEnabled: true }).where(eq(stores.id, tenant.store.id))
+    const { response } = await place(pickupBody(menu, { paymentMethod: 'BANK_QR' }))
+    expect(await getPublicOrderView(getDb(), response.guestToken)).toMatchObject({ manualConfirm: true, transferReportedAt: null })
+
+    await getDb().update(orders).set({ transferReportedAt: new Date('2026-12-10T03:00:00Z') }).where(eq(orders.publicCode, response.publicCode))
+    expect(await getPublicOrderView(getDb(), response.guestToken)).toMatchObject({ manualConfirm: true, transferReportedAt: '2026-12-10T03:00:00.000Z' })
+
+    await getDb().update(orders).set({ status: 'NEW', paymentStatus: 'PAID' }).where(eq(orders.publicCode, response.publicCode))
+    expect((await getPublicOrderView(getDb(), response.guestToken)).manualConfirm).toBe(false)
+  })
+
+  it('does not flag manualConfirm for an AUTO (SePay) store', async () => {
+    await setupBankQr(tenant.store)
+    const { response } = await place(pickupBody(menu, { paymentMethod: 'BANK_QR' }))
+    expect(await getPublicOrderView(getDb(), response.guestToken)).toMatchObject({ manualConfirm: false, transferReportedAt: null })
   })
 
   it('answers every kind of bad token with the same NOT_FOUND', async () => {

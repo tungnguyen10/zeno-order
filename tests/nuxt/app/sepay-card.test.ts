@@ -9,27 +9,57 @@ const integration = (over: Partial<SepayIntegrationDto> = {}): SepayIntegrationD
   secretUpdatedAt: null, lastValidWebhookAt: null, updatedAt: '2026-11-01T05:00:00.000Z',
   webhookUrl: 'https://zeno.example/api/webhooks/sepay/abcdefghijklmnopqrstuvwxyz012345', accountIds: [], ...over,
 })
-const base = { integration: null as SepayIntegrationDto | null, step: 'CONNECT_SEPAY' as const, busy: null }
+const base = { integration: null as SepayIntegrationDto | null, step: 'CONNECT_SEPAY' as const, busy: null, secret: null as string | null }
+const GENERATED = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
 
 describe('SepayCard', () => {
   it('asks the owner to finish the account first', async () => {
     await renderSuspended(SepayCard, { props: { ...base, step: 'CONFIRM_QR' } })
     expect(screen.getByText(/Hoàn tất tài khoản nhận tiền trước/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Kết nối SePay' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bắt đầu kết nối' })).toBeNull()
   })
 
-  it('connects with one tap', async () => {
+  it('tells the owner what they need first and starts with one tap', async () => {
     const { emitted } = await renderSuspended(SepayCard, { props: base })
-    await fireEvent.click(screen.getByRole('button', { name: 'Kết nối SePay' }))
-    expect(emitted().connect).toHaveLength(1)
+    const text = document.body.textContent ?? ''
+    for (const expected of ['my.sepay.vn', '50 giao dịch']) expect(text).toContain(expected)
+    await fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu kết nối' }))
+    expect(emitted().start).toHaveLength(1)
   })
 
-  it('shows the webhook URL and the verified SePay setup (prefix ZO, 8 chars, Số và chữ, HMAC-SHA256)', async () => {
-    const dto = integration()
-    await renderSuspended(SepayCard, { props: { ...base, integration: dto, step: 'SAVE_SECRET' } })
+  it('offers the start button again when an earlier attempt left no secret', async () => {
+    const { emitted } = await renderSuspended(SepayCard, { props: { ...base, integration: integration(), step: 'SAVE_SECRET' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu kết nối' }))
+    expect(emitted().start).toHaveLength(1)
+  })
+
+  it('gives copy-ready values for SePay: payment code setup, webhook URL, event, auth and the generated secret', async () => {
+    const dto = integration({ hasSecret: true, status: 'TESTING', accountIds: ['a1'] })
+    await renderSuspended(SepayCard, { props: { ...base, integration: dto, step: 'WAIT_WEBHOOK', secret: GENERATED } })
     expect((screen.getByLabelText('URL webhook') as HTMLInputElement).value).toBe(dto.webhookUrl)
+    expect((screen.getByLabelText('Secret (dán vào SePay)') as HTMLInputElement).value).toBe(GENERATED)
     const text = document.body.textContent ?? ''
-    for (const expected of ['ZO', 'Số và chữ', 'HMAC-SHA256', 'Tiền vào', 'chỉ hiện đầy đủ một lần']) expect(text).toContain(expected)
+    for (const expected of ['ZO', 'Số và chữ', 'HMAC-SHA256', 'Tiền vào']) expect(text).toContain(expected)
+  })
+
+  it('hides the generated secret once bank transfer is ready', async () => {
+    await renderSuspended(SepayCard, { props: { ...base, integration: integration({ hasSecret: true, status: 'ACTIVE' }), step: 'READY', secret: GENERATED } })
+    expect(document.body.innerHTML).not.toContain(GENERATED)
+  })
+
+  it('lets the owner regenerate a secret that is no longer on screen', async () => {
+    const { emitted } = await renderSuspended(SepayCard, { props: { ...base, integration: integration({ hasSecret: true, status: 'TESTING' }), step: 'WAIT_WEBHOOK' } })
+    expect(screen.queryByLabelText('Secret (dán vào SePay)')).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'Tạo lại Secret' }))
+    expect(emitted().regenerate).toHaveLength(1)
+  })
+
+  it('keeps the technical options under an advanced section', async () => {
+    await renderSuspended(SepayCard, { props: { ...base, integration: integration({ hasSecret: true, status: 'TESTING' }), step: 'WAIT_WEBHOOK' } })
+    const advanced = screen.getByText('Cài đặt nâng cao').closest('details')
+    expect(advanced).toBeTruthy()
+    expect(advanced!.open).toBe(false)
+    expect(advanced!.textContent).toContain('API Key')
   })
 
   it('emits a trimmed secret, omits an empty API token, and clears the field once the save lands', async () => {

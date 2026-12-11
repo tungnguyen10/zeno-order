@@ -49,7 +49,7 @@ describe('findBankQrReceiver', () => {
   it('returns the verified account of a store with an ACTIVE integration', async () => {
     const { t, account } = await readyTenant('r1')
     expect(await findBankQrReceiver(getDb(), scopeOf(t))).toEqual({
-      accountId: account.id, bankCode: 'VCB', accountNumber: '9988776655', vaNumber: null, accountHolder: 'NGUYEN VAN A',
+      accountId: account.id, bankCode: 'VCB', accountNumber: '9988776655', vaNumber: null, accountHolder: 'NGUYEN VAN A', verification: 'AUTO',
     })
   })
 

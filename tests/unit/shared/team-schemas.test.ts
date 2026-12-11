@@ -18,4 +18,10 @@ describe('memberStatusSchema', () => {
     expect(memberStatusSchema.safeParse({ status: 'OWNER' }).success).toBe(false)
     expect(memberStatusSchema.safeParse({}).success).toBe(false)
   })
+
+  it('accepts a transfer permission change alone or with a status', () => {
+    expect(memberStatusSchema.safeParse({ canConfirmTransfers: true }).success).toBe(true)
+    expect(memberStatusSchema.safeParse({ canConfirmTransfers: false, status: 'ACTIVE' }).success).toBe(true)
+    expect(memberStatusSchema.safeParse({ canConfirmTransfers: 'yes' }).success).toBe(false)
+  })
 })

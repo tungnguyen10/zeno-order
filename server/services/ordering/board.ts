@@ -1,10 +1,12 @@
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import type { OrderStatus } from '#shared/enums'
 import { TAB_STATUSES, type BoardTab } from '#shared/order-flow'
 import { optionLabels } from '#shared/order-snapshot'
-import type { BoardOrder, BoardOrderItem, BoardResponse, OrderDetailResponse } from '#shared/types/orders'
+import type { BoardOrder, BoardOrderItem, BoardResponse, BoardTransfer, OrderDetailResponse } from '#shared/types/orders'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
+import { paymentAttempts } from '../../db/schema'
 import {
   countByStatus,
   findBoardRow,
@@ -17,6 +19,8 @@ import {
   type OrderRow,
 } from '../../repositories/orders'
 import { AppError } from '../../utils/errors'
+import { storeTransferMode } from '../payments/attempts'
+import { canConfirmTransfer } from '../payments/transfer-permission'
 
 const PAGE_SIZE = 30
 const NEW_IDS_LIMIT = 100
@@ -56,7 +60,7 @@ function toItem(row: ItemRow): BoardOrderItem {
   }
 }
 
-function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
+function toBoardOrder(row: OrderRow, items: BoardOrderItem[], transfer: BoardTransfer | null): BoardOrder {
   return {
     id: row.id,
     publicCode: row.publicCode,
@@ -74,8 +78,35 @@ function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
     notes: row.notes,
     totalVnd: row.totalVnd,
     createdAt: row.createdAt.toISOString(),
+    transfer,
     items,
   }
+}
+
+const isPendingQr = (row: OrderRow) =>
+  row.paymentMethod === 'BANK_QR' && row.status === 'AWAITING_PAYMENT' && row.paymentStatus === 'PENDING'
+
+async function latestCodes(db: DbOrTx, scope: { orgId: string, storeId: string }, orderIds: string[]): Promise<Map<string, string>> {
+  if (orderIds.length === 0) return new Map()
+  const rows = await db.select({ orderId: paymentAttempts.orderId, code: paymentAttempts.paymentCode })
+    .from(paymentAttempts)
+    .where(and(eq(paymentAttempts.orgId, scope.orgId), eq(paymentAttempts.storeId, scope.storeId), inArray(paymentAttempts.orderId, orderIds)))
+    .orderBy(desc(paymentAttempts.createdAt))
+  const codes = new Map<string, string>()
+  for (const row of rows) if (!codes.has(row.orderId)) codes.set(row.orderId, row.code)
+  return codes
+}
+
+/** One codes query and at most one mode lookup for all pending QR orders in `rows`. */
+async function transferResolver(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[]): Promise<(row: OrderRow) => BoardTransfer | null> {
+  const pendingIds = rows.filter(isPendingQr).map(row => row.id)
+  const [codes, mode] = await Promise.all([
+    latestCodes(db, scope, pendingIds),
+    pendingIds.length ? storeTransferMode(db, scope) : Promise.resolve(null),
+  ])
+  return row => isPendingQr(row)
+    ? { manual: mode !== 'AUTO', reportedAt: row.transferReportedAt?.toISOString() ?? null, paymentCode: codes.get(row.id) ?? null }
+    : null
 }
 
 function groupItems(rows: ItemRow[]): Map<string, BoardOrderItem[]> {
@@ -111,10 +142,14 @@ export async function listBoard(
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   const items = groupItems(await listItems(db, scope, page.map(row => row.order.id)))
+  const [transferOf, canConfirmTransfers] = await Promise.all([
+    transferResolver(db, scope, page.map(row => row.order)),
+    canConfirmTransfer(db, ctx),
+  ])
   const last = page.at(-1)
 
   return {
-    orders: page.map(row => toBoardOrder(row.order, items.get(row.order.id) ?? [])),
+    orders: page.map(row => toBoardOrder(row.order, items.get(row.order.id) ?? [], transferOf(row.order))),
     nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAtCursor, id: last.order.id }) : null,
     counts: {
       new: counts.NEW ?? 0,
@@ -125,6 +160,7 @@ export async function listBoard(
     },
     newOrderIds,
     serverTime: new Date().toISOString(),
+    canConfirmTransfers,
   }
 }
 
@@ -132,13 +168,14 @@ export async function getOrderDetail(db: DbOrTx, ctx: StoreContext, orderId: str
   const scope = { orgId: ctx.orgId, storeId: ctx.storeId }
   const found = await findBoardRow(db, scope, orderId)
   if (!found) throw new AppError('NOT_FOUND', 'Không tìm thấy')
-  const [itemRows, eventRows, payment] = await Promise.all([
+  const [itemRows, eventRows, payment, transferOf] = await Promise.all([
     listItems(db, scope, [orderId]),
     listEvents(db, scope, orderId),
     findPayment(db, scope, orderId),
+    transferResolver(db, scope, [found]),
   ])
   return {
-    order: toBoardOrder(found, itemRows.map(toItem)),
+    order: toBoardOrder(found, itemRows.map(toItem), transferOf(found)),
     events: eventRows.map(event => ({
       id: event.id,
       eventType: event.eventType,

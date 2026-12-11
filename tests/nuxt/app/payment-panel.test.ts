@@ -78,6 +78,46 @@ describe('PaymentPanel (QR still valid)', () => {
   })
 })
 
+describe('PaymentPanel (manual confirmation)', () => {
+  it('explains the store confirms and lets the customer report once', async () => {
+    const { emitted, rerender } = await renderSuspended(PaymentPanel, { props: props({ manual: true, reportedAt: null }) })
+    expect(screen.getByText('Quán sẽ xác nhận khi nhận được tiền')).toBeTruthy()
+    expect(screen.getByText('Nhập đúng nội dung chuyển khoản để quán dễ đối chiếu. Trang này tự cập nhật khi quán xác nhận.')).toBeTruthy()
+    expect(screen.queryByText(/xác nhận tự động/)).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }))
+    expect(emitted().report).toHaveLength(1)
+    await rerender({ reportedAt: new Date().toISOString() })
+    expect(screen.queryByRole('button', { name: 'Tôi đã chuyển khoản' })).toBeNull()
+    expect(screen.getByText('Đã báo quán, vui lòng chờ xác nhận')).toBeTruthy()
+  })
+
+  it('disables the report button while reporting', async () => {
+    await renderSuspended(PaymentPanel, { props: props({ manual: true, reporting: true }) })
+    expect((screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('still lets the customer report, and shows the reported state, once the QR has lapsed or is gone', async () => {
+    const lapsed = qr({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+    const { emitted, rerender } = await renderSuspended(PaymentPanel, { props: props({ manual: true, qr: lapsed }) })
+    expect(screen.getByText('Mã QR đã hết hạn')).toBeTruthy()
+    expect(screen.getByText('Quán sẽ xác nhận khi nhận được tiền')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }))
+    expect(emitted().report).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Tạo mã mới' })).toBeTruthy()
+
+    await rerender({ qr: null, reportedAt: new Date().toISOString() })
+    expect(screen.queryByRole('button', { name: 'Tôi đã chuyển khoản' })).toBeNull()
+    expect(screen.getByText('Đã báo quán, vui lòng chờ xác nhận')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tạo mã mới' })).toBeTruthy()
+  })
+
+  it('keeps the automatic copy and no report button when not manual', async () => {
+    await renderSuspended(PaymentPanel, { props: props() })
+    expect(screen.getByText(/Đơn được xác nhận tự động/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Tôi đã chuyển khoản' })).toBeNull()
+  })
+})
+
 describe('PaymentPanel (expired or no live QR)', () => {
   it('shows the expired state for a lapsed QR, hides the image and emits expired once', async () => {
     const { emitted } = await renderSuspended(PaymentPanel, { props: props({ qr: qr({ expiresAt: new Date(Date.now() - 1000).toISOString() }) }) })

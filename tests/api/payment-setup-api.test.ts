@@ -214,7 +214,7 @@ describe('owner sets up bank transfer over HTTP (bank + number + name, then Kiá»
   const integrations = () => `/api/organizations/${t.orgId}/sepay-integrations`
 
   it('starts with no account', async () => {
-    expect((await owner('GET', accounts())).body).toEqual({ account: null })
+    expect((await owner('GET', accounts())).body).toEqual({ account: null, manualTransferEnabled: false })
   })
 
   it('rejects a VA-only bank without a VA number, pointing at the field (Review Focus #1)', async () => {
@@ -283,7 +283,8 @@ describe('owner sets up bank transfer over HTTP (bank + number + name, then Kiá»
     expect(early).toMatchObject({ status: 409, body: { code: 'STATUS_CONFLICT', details: { reason: 'NO_VALID_WEBHOOK' } } })
   })
 
-  it('cannot take BANK_QR orders yet, then can once the integration is ACTIVE and the account verified', async () => {
+  it('with manual transfer off it cannot take BANK_QR orders yet, then can once the integration is ACTIVE and the account verified', async () => {
+    expect((await owner('PATCH', `/api/stores/${t.storeId}`, { manualTransferEnabled: false })).status).toBe(200)
     await clearRateLimits()
     expect(await bankQrOrder(t.slug, t.menu)).toMatchObject({ status: 422, body: { code: 'PAYMENT_METHOD_UNAVAILABLE' } })
 

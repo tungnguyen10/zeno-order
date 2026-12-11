@@ -1062,6 +1062,13 @@ describe('PR4 remaining authentication and full team mutation matrix', () => {
     if (status !== 200) expect(result.body).toMatchObject({ code: errorCodes[status] })
   })
 
+  it.each(matrix)('PATCH member transfer permission %s → %i', async (actor, status) => {
+    const member = await addStaff({ id: ids.storeA1, orgId: ids.orgA })
+    const result = await call('PATCH', `/api/stores/${ids.storeA1}/team/${member.userId}`, tokens[actor], { canConfirmTransfers: true })
+    expect(result.status).toBe(status)
+    if (status !== 200) expect(result.body).toMatchObject({ code: errorCodes[status] })
+  })
+
   it.each(matrix)('DELETE invitation %s → %i', async (actor, status) => {
     const created = await call('POST', `/api/stores/${ids.storeA1}/team/invitations`, tokens.ownerA, { email: `matrix-${randomUUID()}@example.com` })
     expect(created.status).toBe(201)
@@ -1118,7 +1125,7 @@ describe('payment setup routes (owner only)', () => {
       const res = await call(method, `/api/stores/${ids.storeA2}/payment-accounts/${refs.accountA1}${suffix}`, tokens.ownerA, method === 'PATCH' ? { accountHolder: 'X Y' } : suffix === '/confirm-qr' ? { revision: 'a'.repeat(64) } : undefined)
       expect(res).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
     }
-    expect((await call('GET', `/api/stores/${ids.storeA2}/payment-accounts`, tokens.ownerA)).body).toEqual({ account: null })
+    expect((await call('GET', `/api/stores/${ids.storeA2}/payment-accounts`, tokens.ownerA)).body).toEqual({ account: null, manualTransferEnabled: false })
   })
 
   it('a malformed account id is 404, not 400/500', async () => {

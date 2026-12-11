@@ -8,25 +8,36 @@ export interface PaymentAccountDraft {
   vaNumber: string | null
 }
 
-type Busy = 'check' | 'confirm' | 'connect' | 'secret' | 'link' | 'activate' | 'authmode'
+type Busy = 'check' | 'confirm' | 'connect' | 'secret' | 'link' | 'activate' | 'authmode' | 'manual'
+type AccountsResponse = { account: PaymentAccountDto | null, manualTransferEnabled: boolean }
+
+function randomSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+}
 
 export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId: MaybeRefOrGetter<string> }) {
   const api = useApi()
   const toast = useToast()
 
   const account = ref<PaymentAccountDto | null>(null)
+  const manualEnabled = shallowRef(false)
   const integration = ref<SepayIntegrationDto | null>(null)
   const check = ref<PaymentAccountCheck | null>(null)
   const loading = ref(true)
   const loadFailed = ref(false)
   const busy = ref<Busy | null>(null)
   const fieldErrors = ref<Record<string, string>>({})
+  // Held only in memory: the server never returns a saved secret, so it is lost on reload.
+  const generatedSecret = shallowRef<string | null>(null)
 
   const storePath = () => `/api/stores/${toValue(ids.storeId)}/payment-accounts`
   const orgPath = () => `/api/organizations/${toValue(ids.orgId)}/sepay-integrations`
 
   async function reloadAccount() {
-    account.value = (await api<{ account: PaymentAccountDto | null }>(storePath())).account
+    const res = await api<AccountsResponse>(storePath())
+    account.value = res.account
+    manualEnabled.value = res.manualTransferEnabled
   }
 
   let loadVersion = 0
@@ -39,11 +50,12 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     loadFailed.value = false
     try {
       const [accountRes, integrationRes] = await Promise.all([
-        api<{ account: PaymentAccountDto | null }>(store),
+        api<AccountsResponse>(store),
         api<{ integrations: SepayIntegrationDto[] }>(org),
       ])
       if (version !== loadVersion || store !== storePath() || org !== orgPath()) return
       account.value = accountRes.account
+      manualEnabled.value = accountRes.manualTransferEnabled
       integration.value = integrationRes.integrations.find(i => i.environment === 'live') ?? null
       check.value = null
     }
@@ -93,8 +105,14 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     return guarded('confirm', async () => {
       account.value = await api<PaymentAccountDto>(`${storePath()}/${current.id}/confirm-qr`, { method: 'POST', body: { revision } })
       check.value = null
+      manualEnabled.value = true
     }, 'Đã xác nhận tài khoản nhận tiền')
   }
+
+  const setManual = (on: boolean) => guarded('manual', async () => {
+    const store = await api<{ manualTransferEnabled: boolean }>(`/api/stores/${toValue(ids.storeId)}`, { method: 'PATCH', body: { manualTransferEnabled: on } })
+    manualEnabled.value = store.manualTransferEnabled
+  })
 
   const connect = () => guarded('connect', async () => {
     integration.value = await api<SepayIntegrationDto>(orgPath(), { method: 'POST', body: {} })
@@ -109,7 +127,7 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     await reloadAccount()
   })
 
-  const saveSecret = (input: { hmacSecret: string, apiToken?: string }) => guarded('secret', async () => {
+  async function putSecret(input: { hmacSecret: string, apiToken?: string }) {
     if (!integration.value) return
     integration.value = await api<SepayIntegrationDto>(`${orgPath()}/${integration.value.id}/secret`, { method: 'PUT', body: input })
     const current = account.value
@@ -120,7 +138,25 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
       })
       await reloadAccount()
     }
+  }
+
+  const saveSecret = (input: { hmacSecret: string, apiToken?: string }) => guarded('secret', async () => {
+    await putSecret(input)
+    generatedSecret.value = null
   }, 'Đã lưu Secret Key')
+
+  const start = () => guarded('connect', async () => {
+    if (!integration.value) integration.value = await api<SepayIntegrationDto>(orgPath(), { method: 'POST', body: {} })
+    const secret = randomSecret()
+    await putSecret({ hmacSecret: secret })
+    generatedSecret.value = secret
+  })
+
+  const regenerateSecret = () => guarded('secret', async () => {
+    const secret = randomSecret()
+    await putSecret({ hmacSecret: secret })
+    generatedSecret.value = secret
+  }, 'Đã tạo Secret mới')
 
   const setAuthMode = (mode: 'HMAC' | 'APIKEY') => guarded('authmode', async () => {
     if (!integration.value) return
@@ -132,8 +168,9 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
   const activate = () => guarded('activate', async () => {
     if (!integration.value) return
     integration.value = await api<SepayIntegrationDto>(`${orgPath()}/${integration.value.id}/activate`, { method: 'POST' })
+    generatedSecret.value = null
     await reloadAccount()
   }, 'Đã bật nhận chuyển khoản')
 
-  return { account, integration, check, loading, loadFailed, busy, fieldErrors, load, runCheck, confirm, connect, link, saveSecret, activate, setAuthMode }
+  return { account, manualEnabled, integration, check, loading, loadFailed, busy, fieldErrors, generatedSecret, load, runCheck, confirm, setManual, connect, start, link, saveSecret, regenerateSecret, activate, setAuthMode }
 }

@@ -163,7 +163,7 @@ describe('GET /api/public/stores/:slug/fulfillment', () => {
     expect(zone.status).toBe(201)
     const res = await call('GET', url())
     expect(res.body.modes.delivery).toEqual({ enabled: true, available: true })
-    expect(res.body.deliveryZones).toEqual([{ id: zone.body.id, name: 'Quận 1', feeVnd: 15000 }])
+    expect(res.body.deliveryZones).toEqual([{ id: zone.body.id, name: 'Quận 1', feeVnd: 15000, wards: [] }])
   })
 
   it.each([['unknown', 'khong-ton-tai'], ['500 characters', 'a'.repeat(500)]])('returns 404 for a %s slug', async (_label, slug) => {

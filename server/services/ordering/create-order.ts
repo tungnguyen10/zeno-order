@@ -11,8 +11,8 @@ import { deliveryZones, deliveryZoneWards, orderEvents, orderItems, orders, prod
 import { decryptSecret, encryptSecret } from '../../utils/crypto'
 import { AppError } from '../../utils/errors'
 import { generateToken, hashToken } from '../../utils/tokens'
-import { createPaymentAttempt, getActiveQrForOrder, requireBankQrReceiver } from '../payments/attempts'
-import { notifyNewOrder } from '../push/notify'
+import { createPaymentAttempt, getActiveQrForOrder, requireBankQrReceiver, storeTransferMode } from '../payments/attempts'
+import { notifyNewOrder, notifyTransferPending } from '../push/notify'
 import { CHECKOUT_RATE_LIMIT, MAX_PUBLIC_CODE_ATTEMPTS } from './constants'
 import { generatePublicCode } from './public-code'
 import { consumeRateLimit } from './rate-limit'
@@ -78,13 +78,23 @@ export async function createOrder(
     const result = await db.transaction(tx => placeOrder(tx, store, input, args.ip, deps))
     // Expected preflight failures commit their rate charge, without writing any order rows.
     if ('error' in result) throw result.error
-    // Orders that reach the kitchen immediately (COD → NEW) push the store's staff. BANK_QR waits for payment.
+    // COD orders push the kitchen now; manual bank transfers push only the people who can confirm them.
     if (!result.replayed && result.response.status === 'NEW') {
       await notifyNewOrder(db, { orgId: store.orgId, storeId: store.id }, {
         publicCode: result.response.publicCode,
         fulfillmentType: input.fulfillmentType,
         totalVnd: result.response.totalVnd,
       })
+    }
+    if (!result.replayed && result.response.status === 'AWAITING_PAYMENT') {
+      // The order is already committed: a failed mode lookup must not turn it into an error.
+      const mode = await storeTransferMode(db, { orgId: store.orgId, storeId: store.id }).catch(() => null)
+      if (mode === 'MANUAL') {
+        await notifyTransferPending(db, { orgId: store.orgId, storeId: store.id }, {
+          publicCode: result.response.publicCode,
+          totalVnd: result.response.totalVnd,
+        })
+      }
     }
     return result
   }

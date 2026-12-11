@@ -3,7 +3,7 @@ import { formatDateTime } from '~/utils/order-view'
 import type { TeamMember, TeamResponse } from '#shared/types/team'
 
 defineProps<{ team: TeamResponse, mutationPending: boolean }>()
-const emit = defineEmits<{ setStatus: [member: TeamMember, next: 'ACTIVE' | 'DISABLED'], revoke: [id: string] }>()
+const emit = defineEmits<{ setStatus: [member: TeamMember, next: 'ACTIVE' | 'DISABLED'], setTransfer: [member: TeamMember, allowed: boolean], revoke: [id: string] }>()
 </script>
 
 <template>
@@ -15,6 +15,14 @@ const emit = defineEmits<{ setStatus: [member: TeamMember, next: 'ACTIVE' | 'DIS
             <p class="truncate font-medium text-default">{{ member.displayName || member.email }}</p>
             <p class="truncate text-sm text-muted">{{ member.email }}</p>
           </div>
+          <ZSwitch
+            v-if="member.role === 'STAFF' && member.status === 'ACTIVE'"
+            :model-value="member.canConfirmTransfers"
+            label="Được xác nhận chuyển khoản"
+            :disabled="mutationPending"
+            class="basis-full"
+            @update:model-value="value => emit('setTransfer', member, value)"
+          />
           <div class="flex items-center gap-2">
             <ZBadge :status="member.role === 'OWNER' ? 'info' : 'neutral'">{{ member.role === 'OWNER' ? 'Chủ quán' : 'Nhân viên' }}</ZBadge>
             <ZBadge v-if="member.status === 'DISABLED'" status="error">Đã khóa</ZBadge>

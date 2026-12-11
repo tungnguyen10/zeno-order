@@ -7,7 +7,7 @@ import AppOrderCard from '~/components/app/OrderCard.vue'
 const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
   id: 'o1', publicCode: 'K7M2PQ', status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
   latePayment: false, tableName: null, customerName: 'Lan', customerPhone: '0901234567', address: null, deliveryZoneName: null, deliveryWardName: null, notes: 'Ít đá',
-  totalVnd: 50_000, createdAt: new Date().toISOString(),
+  totalVnd: 50_000, createdAt: new Date().toISOString(), transfer: null,
   items: [{ id: 'i1', name: 'Trà đào', qty: 2, options: ['30% đường', 'Thêm đào'], note: null, unitPriceVnd: 25_000, lineTotalVnd: 50_000 }],
   ...over,
 })
@@ -49,6 +49,31 @@ describe('AppOrderCard', () => {
     expect(screen.queryByRole('button', { name: 'Bắt đầu làm' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Đã thu tiền mặt/ })).toBeNull()
     expect(screen.getByText('Chờ chuyển khoản')).toBeTruthy()
+  })
+
+  it('shows manual transfer badges and the confirm button only when allowed', async () => {
+    const manual = order({
+      status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING',
+      createdAt: new Date(Date.now() - 23 * 60_000).toISOString(),
+      transfer: { manual: true, reportedAt: new Date().toISOString(), paymentCode: 'ZOABCD1234' },
+    })
+    const { emitted, rerender } = await renderSuspended(AppOrderCard, { props: { order: manual, now: Date.now(), canConfirm: true } })
+    expect(screen.getByText('Chờ xác nhận chuyển khoản')).toBeTruthy()
+    expect(screen.getByText('Khách báo đã chuyển')).toBeTruthy()
+    expect(screen.getByText(/Quá hạn · 23 phút/)).toBeTruthy()
+    expect(screen.getByText('ZOABCD1234')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Đã nhận tiền' }))
+    expect(emitted().confirmTransfer).toHaveLength(1)
+    await rerender({ canConfirm: false })
+    expect(screen.queryByRole('button', { name: 'Đã nhận tiền' })).toBeNull()
+  })
+
+  it('never offers the confirm button for a non-manual order even when allowed', async () => {
+    await renderSuspended(AppOrderCard, {
+      props: { order: order({ status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING' }), now: Date.now(), canConfirm: true },
+    })
+    expect(screen.queryByRole('button', { name: 'Đã nhận tiền' })).toBeNull()
+    expect(screen.queryByText('Chờ xác nhận chuyển khoản')).toBeNull()
   })
 
   it('disables the actions while busy and opens the detail from the info area', async () => {

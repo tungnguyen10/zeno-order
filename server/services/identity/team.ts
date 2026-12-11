@@ -34,6 +34,7 @@ export async function listTeam(db: DbOrTx, ctx: StoreContext): Promise<TeamRespo
         displayName: userProfiles.displayName,
         role: storeMembers.role,
         status: storeMembers.status,
+        canConfirmTransfers: storeMembers.canConfirmTransfers,
       })
       .from(storeMembers)
       .innerJoin(userProfiles, eq(userProfiles.userId, storeMembers.userId))
@@ -56,10 +57,17 @@ export async function listTeam(db: DbOrTx, ctx: StoreContext): Promise<TeamRespo
         source: 'ORG' as const,
         isSelf: owner.userId === ctx.userId,
         canDisable: false,
+        canConfirmTransfers: true,
       })),
       ...staff
         .filter(member => !ownerIds.has(member.userId))
-        .map(member => ({ ...member, source: 'STORE' as const, isSelf: member.userId === ctx.userId, canDisable: member.userId !== ctx.userId })),
+        .map(member => ({
+          ...member,
+          source: 'STORE' as const,
+          isSelf: member.userId === ctx.userId,
+          canDisable: member.userId !== ctx.userId,
+          canConfirmTransfers: member.role === 'OWNER' || member.canConfirmTransfers,
+        })),
     ],
     invitations: invitations.map(row => toInvitation(row)),
   }
@@ -72,6 +80,15 @@ export async function setMemberStatus(db: Db, ctx: StoreContext, targetUserId: s
   const [row] = await db
     .update(storeMembers)
     .set({ status, updatedAt: new Date() })
+    .where(and(eq(storeMembers.orgId, ctx.orgId), eq(storeMembers.storeId, ctx.storeId), eq(storeMembers.userId, targetUserId)))
+    .returning({ userId: storeMembers.userId })
+  if (!row) throw new AppError('NOT_FOUND', 'Không tìm thấy')
+}
+
+export async function setMemberTransferPermission(db: Db, ctx: StoreContext, targetUserId: string, allowed: boolean): Promise<void> {
+  const [row] = await db
+    .update(storeMembers)
+    .set({ canConfirmTransfers: allowed, updatedAt: new Date() })
     .where(and(eq(storeMembers.orgId, ctx.orgId), eq(storeMembers.storeId, ctx.storeId), eq(storeMembers.userId, targetUserId)))
     .returning({ userId: storeMembers.userId })
   if (!row) throw new AppError('NOT_FOUND', 'Không tìm thấy')

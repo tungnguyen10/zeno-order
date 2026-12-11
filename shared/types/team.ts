@@ -9,6 +9,7 @@ export interface TeamMember {
   source: 'ORG' | 'STORE'
   isSelf: boolean
   canDisable: boolean
+  canConfirmTransfers: boolean
 }
 
 export interface TeamInvitation {

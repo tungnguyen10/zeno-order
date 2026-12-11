@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { formatVnd } from '#shared/money'
 import { TAB_LABELS } from '#shared/order-flow'
-import { detectNewOrderIds } from '~/utils/order-board'
+import type { BoardOrder } from '#shared/types/orders'
+import { detectNewOrderIds, sortAwaiting } from '~/utils/order-board'
 
 definePageMeta({ layout: 'owner', middleware: ['auth', 'has-store'] })
 
@@ -12,7 +14,7 @@ const viewPath = computed(() => activeStore.value ? `/s/${activeStore.value.slug
 const publicUrl = computed(() => (activeStore.value ? `${config.public.appBaseUrl}/s/${activeStore.value.slug}` : ''))
 
 const board = useOrderBoard(storeId)
-const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds } = board
+const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds, canConfirmTransfers } = board
 const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null))
 
 // Auto-print newly arrived orders when enabled, mirroring the sound-alert detection (no print on first load).
@@ -38,10 +40,28 @@ useVisiblePolling(() => {
 }, { intervalMs: 30_000 })
 watch([storeId, tab], () => void board.reload(), { immediate: true })
 
+const visibleOrders = computed(() => tab.value === 'awaiting_payment' ? sortAwaiting(orders.value, now.value) : orders.value)
+
+const confirming = shallowRef<BoardOrder | null>(null)
+const confirmDescription = computed(() => {
+  const order = confirming.value
+  if (!order) return ''
+  const code = order.transfer?.paymentCode ? `, nội dung ${order.transfer.paymentCode}` : ''
+  return `Đã thấy ${formatVnd(order.totalVnd)}${code} trong app ngân hàng?`
+})
+function confirmReceived() {
+  const order = confirming.value
+  confirming.value = null
+  if (order) void board.confirmTransfer(order)
+}
+
 useHead(() => ({ title: counts.value.new > 0 ? `(${counts.value.new}) Đơn hàng` : 'Đơn hàng' }))
 
 const detailId = ref<string | null>(null)
-watch(storeId, () => { detailId.value = null })
+watch(storeId, () => {
+  detailId.value = null
+  confirming.value = null
+})
 const nothingAtAll = computed(() => Object.values(counts.value).every(count => count === 0) && orders.value.length === 0)
 const EMPTY: Record<string, string> = {
   new: 'Chưa có đơn mới',
@@ -89,13 +109,15 @@ const EMPTY: Record<string, string> = {
 
     <template v-else-if="orders.length">
       <ul class="flex flex-col gap-3" :aria-label="TAB_LABELS[tab]">
-        <li v-for="order in orders" :key="order.id">
+        <li v-for="order in visibleOrders" :key="order.id">
           <AppOrderCard
             :order="order"
             :now="now"
             :busy="busyIds.has(order.id)"
+            :can-confirm="canConfirmTransfers"
             @advance="status => board.advance(order, status)"
             @mark-paid="board.markPaid(order)"
+            @confirm-transfer="confirming = order"
             @open="detailId = order.id"
           />
         </li>
@@ -119,6 +141,21 @@ const EMPTY: Record<string, string> = {
         </template>
       </AppEmptyState>
     </ZCard>
+
+    <ZSheet
+      :open="confirming !== null"
+      title="Xác nhận đã nhận tiền?"
+      :description="confirmDescription"
+      @update:open="value => { if (!value) confirming = null }"
+    >
+      <p class="text-sm text-muted">Đơn sẽ chuyển sang bếp ngay sau khi xác nhận.</p>
+      <template #footer>
+        <div class="flex gap-2">
+          <ZButton variant="secondary" block @click="confirming = null">Chưa thấy</ZButton>
+          <ZButton block icon="i-lucide-badge-check" @click="confirmReceived">Đã nhận tiền</ZButton>
+        </div>
+      </template>
+    </ZSheet>
 
     <AppOrderDetailSlideover
       v-if="storeId"

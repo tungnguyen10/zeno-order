@@ -18,6 +18,7 @@ export interface StoreDetail extends StoreSummary {
   openingHours: OpeningHours | null
   /** ISO timestamp of a temporary pause, or null when not paused. */
   pausedUntil: string | null
+  manualTransferEnabled: boolean
 }
 
 export interface OrganizationSummary {

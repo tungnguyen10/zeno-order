@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { paymentTone } from '~/utils/order-view'
+import { transferOverdueMinutes } from '~/utils/order-board'
 import { formatAge } from '~/utils/time-ago'
 import type { OrderStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
 import { FULFILLMENT_LABELS, PAYMENT_STATUS_LABELS, canMarkCashPaid, primaryAction } from '#shared/order-flow'
 import type { BoardOrder } from '#shared/types/orders'
 
-const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number }>()
-const emit = defineEmits<{ advance: [status: OrderStatus], markPaid: [], open: [] }>()
+const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, canConfirm?: boolean }>()
+const emit = defineEmits<{ advance: [status: OrderStatus], markPaid: [], confirmTransfer: [], open: [] }>()
 
 const MAX_LINES = 3
 const action = computed(() => primaryAction(props.order))
 const canPay = computed(() => canMarkCashPaid(props.order))
+const showConfirm = computed(() => Boolean(props.order.transfer?.manual && props.canConfirm))
+const overdue = computed(() => props.order.transfer?.manual ? transferOverdueMinutes(props.order.createdAt, props.now) : null)
 const where = computed(() => {
   const { fulfillmentType, tableName, deliveryWardName, deliveryZoneName } = props.order
   if (fulfillmentType === 'DINE_IN' && tableName) return `${FULFILLMENT_LABELS.DINE_IN} · ${tableName}`
@@ -36,6 +39,9 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
           <span class="flex items-center justify-between gap-3">
             <span class="font-mono text-xl font-semibold text-default">{{ order.publicCode }}</span>
             <span class="flex items-center gap-2">
+              <ZBadge v-if="order.transfer?.manual" status="info" size="sm">Chờ xác nhận chuyển khoản</ZBadge>
+              <ZBadge v-if="order.transfer?.reportedAt" status="success" size="sm">Khách báo đã chuyển</ZBadge>
+              <ZBadge v-if="overdue !== null" status="error" size="sm">Quá hạn · {{ overdue }} phút</ZBadge>
               <ZBadge v-if="order.latePayment" status="warning" size="sm">Chuyển muộn</ZBadge>
               <ZBadge :status="paymentTone(order.paymentStatus)" size="sm">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>
             </span>
@@ -54,9 +60,12 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
           </span>
           <span v-if="order.notes" class="block rounded-md bg-(--zeno-surface-inset) px-3 py-2 text-sm text-default">Ghi chú: {{ order.notes }}</span>
           <span class="block text-right font-mono text-lg font-semibold text-default">{{ formatVnd(order.totalVnd) }}</span>
+          <span v-if="order.transfer?.manual && order.transfer.paymentCode" class="block text-right text-sm text-muted">
+            Nội dung: <span class="font-mono text-default">{{ order.transfer.paymentCode }}</span>
+          </span>
         </button>
 
-        <div v-if="action || canPay" class="flex flex-col gap-2">
+        <div v-if="action || canPay || showConfirm" class="flex flex-col gap-2">
           <ZButton
             v-if="action"
             size="lg"
@@ -77,6 +86,16 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
             @click="emit('markPaid')"
           >
             Đã thu tiền mặt
+          </ZButton>
+          <ZButton
+            v-if="showConfirm"
+            size="lg"
+            block
+            icon="i-lucide-badge-check"
+            :disabled="busy"
+            @click="emit('confirmTransfer')"
+          >
+            Đã nhận tiền
           </ZButton>
         </div>
       </div>

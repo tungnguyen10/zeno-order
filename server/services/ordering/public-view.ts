@@ -5,7 +5,7 @@ import type { DbOrTx } from '../../db/client'
 import { orderItems, orders, stores } from '../../db/schema'
 import { AppError } from '../../utils/errors'
 import { hashToken } from '../../utils/tokens'
-import { getActiveQrForOrder } from '../payments/attempts'
+import { getActiveQrForOrder, storeTransferMode } from '../payments/attempts'
 
 // Tokens are 32 random bytes in base64url; anything else cannot match, so skip the database.
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{20,64}$/
@@ -18,6 +18,7 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
   const [order] = await db
     .select({
       id: orders.id,
+      orgId: orders.orgId,
       storeId: orders.storeId,
       publicCode: orders.publicCode,
       status: orders.status,
@@ -33,6 +34,7 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
       deliveryFeeVnd: orders.deliveryFeeVnd,
       totalVnd: orders.totalVnd,
       createdAt: orders.createdAt,
+      transferReportedAt: orders.transferReportedAt,
       storeName: stores.name,
       storeSlug: stores.slug,
     })
@@ -54,6 +56,9 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
     .from(orderItems)
     .where(and(eq(orderItems.storeId, order.storeId), eq(orderItems.orderId, order.id)))
     .orderBy(asc(orderItems.position))
+
+  const pendingQr = order.paymentMethod === 'BANK_QR' && order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING'
+  const manualConfirm = pendingQr && (await storeTransferMode(db, { orgId: order.orgId, storeId: order.storeId })) !== 'AUTO'
 
   // Deliberately omitted: order id, org/store ids, full phone, address, order-level note.
   return {
@@ -80,8 +85,8 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
     totalVnd: order.totalVnd,
     createdAt: order.createdAt.toISOString(),
     store: { name: order.storeName, slug: order.storeSlug },
-    qr: order.paymentMethod === 'BANK_QR' && order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING'
-      ? await getActiveQrForOrder(db, { storeId: order.storeId, orderId: order.id })
-      : null,
+    qr: pendingQr ? await getActiveQrForOrder(db, { storeId: order.storeId, orderId: order.id }) : null,
+    manualConfirm,
+    transferReportedAt: order.transferReportedAt?.toISOString() ?? null,
   }
 }

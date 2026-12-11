@@ -50,5 +50,6 @@ export const updateStoreInputSchema = z.object({
   isAcceptingOrders: z.boolean().optional(),
   openingHours: openingHoursSchema.nullable().optional(),
   pausedUntil: pausedUntilSchema.optional(),
+  manualTransferEnabled: z.boolean().optional(),
 }).refine(value => Object.values(value).some(v => v !== undefined), 'Không có thay đổi nào')
 export type UpdateStoreInput = z.output<typeof updateStoreInputSchema>

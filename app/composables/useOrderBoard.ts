@@ -22,6 +22,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const stale = ref(false)
   const lastUpdated = ref<string | null>(null)
   const busyIds = ref<Set<string>>(new Set())
+  const canConfirmTransfers = ref(false)
 
   // Mỗi thao tác/tải mới tăng version; phản hồi cũ hơn version hiện tại bị bỏ để không ghi đè trạng thái mới.
   let version = 0
@@ -47,6 +48,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     nextCursor.value = res.nextCursor
     counts.value = res.counts
     newOrderIds.value = res.newOrderIds
+    canConfirmTransfers.value = res.canConfirmTransfers
     lastUpdated.value = res.serverTime
     stale.value = false
   }
@@ -197,8 +199,19 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     )
   }
 
+  function confirmTransfer(order: BoardOrder) {
+    return act(
+      order,
+      () => {
+        orders.value = applyStatus(orders.value, order.id, 'NEW', tab.value).map(item => (item.id === order.id ? { ...item, paymentStatus: 'PAID' as const, transfer: null } : item))
+        counts.value = shiftCounts(counts.value, order.status, 'NEW')
+      },
+      () => api<unknown>(`${base()}/${order.id}/confirm-transfer`, { method: 'POST', body: { expectedPaymentStatus: 'PENDING' } }),
+    )
+  }
+
   return {
-    tab, orders, counts, newOrderIds, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds,
-    reload, refresh, loadMore, advance, markPaid,
+    tab, orders, counts, newOrderIds, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, canConfirmTransfers,
+    reload, refresh, loadMore, advance, markPaid, confirmTransfer,
   }
 }

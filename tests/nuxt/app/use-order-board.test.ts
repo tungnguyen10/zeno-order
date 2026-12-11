@@ -7,8 +7,8 @@ import { emptyCounts } from '~/utils/order-board'
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => api)
-const order = (id: string): BoardOrder => ({ id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] })
-const response = (ids: string[], cursor: string | null = null): BoardResponse => ({ orders: ids.map(order), nextCursor: cursor, counts: { ...emptyCounts(), new: ids.length }, newOrderIds: ids, serverTime: new Date().toISOString() })
+const order = (id: string): BoardOrder => ({ id, publicCode: id, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), transfer: null, items: [] })
+const response = (ids: string[], cursor: string | null = null): BoardResponse => ({ orders: ids.map(order), nextCursor: cursor, counts: { ...emptyCounts(), new: ids.length }, newOrderIds: ids, serverTime: new Date().toISOString(), canConfirmTransfers: false })
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason: unknown) => void
@@ -147,4 +147,34 @@ describe('useOrderBoard request races', () => {
     await advance
   })
 
+  describe('confirmTransfer', () => {
+    const manualOrder = (): BoardOrder => ({ ...order('m1'), status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING', transfer: { manual: true, reportedAt: null, paymentCode: 'ZOABCD1234' } })
+    const awaiting = (orders: BoardOrder[]): BoardResponse => ({ ...response([]), orders, counts: { ...emptyCounts(), awaiting_payment: orders.length }, canConfirmTransfers: true })
+
+    it('exposes canConfirmTransfers and posts the expected payment status', async () => {
+      api.mockResolvedValueOnce(awaiting([manualOrder()])).mockResolvedValueOnce({}).mockResolvedValueOnce(awaiting([]))
+      const board = useOrderBoard(ref('s1'))
+      board.tab.value = 'awaiting_payment'
+      await board.reload()
+      expect(board.canConfirmTransfers.value).toBe(true)
+      await board.confirmTransfer(board.orders.value[0]!)
+      expect(api).toHaveBeenCalledWith('/api/stores/s1/orders/m1/confirm-transfer', { method: 'POST', body: { expectedPaymentStatus: 'PENDING' } })
+      expect(board.orders.value).toEqual([])
+    })
+
+    it('removes the card optimistically and rolls it back when the request fails', async () => {
+      const request = deferred<unknown>()
+      api.mockResolvedValueOnce(awaiting([manualOrder()])).mockReturnValueOnce(request.promise).mockResolvedValueOnce(awaiting([manualOrder()]))
+      const board = useOrderBoard(ref('s1'))
+      board.tab.value = 'awaiting_payment'
+      await board.reload()
+      const confirming = board.confirmTransfer(board.orders.value[0]!)
+      expect(board.orders.value).toEqual([])
+      expect(board.counts.value.awaiting_payment).toBe(0)
+      request.reject(new Error('conflict'))
+      await confirming
+      expect(board.orders.value.map(o => o.id)).toEqual(['m1'])
+      expect(board.orders.value[0]!.paymentStatus).toBe('PENDING')
+    })
+  })
 })

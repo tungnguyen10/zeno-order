@@ -10,7 +10,7 @@ mockNuxtImport('useApi', () => () => api)
 
 const store = (overrides: Partial<StoreDetail> = {}): StoreDetail => ({
   id: 's1', orgId: 'o1', name: 'Quán', slug: 'quan', role: 'OWNER', isAcceptingOrders: true,
-  dineInEnabled: true, pickupEnabled: true, deliveryEnabled: false, openingHours: null, pausedUntil: null, ...overrides,
+  dineInEnabled: true, pickupEnabled: true, deliveryEnabled: false, openingHours: null, pausedUntil: null, manualTransferEnabled: false, ...overrides,
 })
 
 beforeEach(() => {

@@ -8,8 +8,11 @@ const props = defineProps<{
   totalVnd: number
   publicCode: string
   repaying?: boolean
+  manual?: boolean
+  reportedAt?: string | null
+  reporting?: boolean
 }>()
-const emit = defineEmits<{ repay: [], expired: [] }>()
+const emit = defineEmits<{ repay: [], expired: [], report: [] }>()
 
 const nowMs = shallowRef(Date.now())
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -155,7 +158,15 @@ function retryImage() {
         {{ copiedKey ? 'Đã sao chép' : '' }}
       </p>
 
+      <template v-if="manual">
+        <ZAlert color="info" title="Quán sẽ xác nhận khi nhận được tiền" description="Nhập đúng nội dung chuyển khoản để quán dễ đối chiếu. Trang này tự cập nhật khi quán xác nhận." />
+        <ZAlert v-if="reportedAt" color="success" title="Đã báo quán, vui lòng chờ xác nhận" />
+        <ZButton v-else block size="lg" icon="i-lucide-send" :loading="reporting" :disabled="reporting" @click="emit('report')">
+          Tôi đã chuyển khoản
+        </ZButton>
+      </template>
       <ZAlert
+        v-else
         color="info"
         title="Nhập đúng nội dung chuyển khoản"
         description="Đơn được xác nhận tự động nhờ mã trong nội dung. Sau khi chuyển khoản, trang này tự cập nhật."
@@ -163,14 +174,27 @@ function retryImage() {
     </div>
 
     <div v-else class="flex flex-col gap-4">
-      <ZAlert
-        color="warning"
-        title="Mã QR đã hết hạn"
-        description="Nếu bạn đã chuyển khoản trước khi mã hết hạn, đừng chuyển lại: cửa hàng sẽ đối soát. Chưa chuyển thì hãy tạo mã mới."
-      />
-      <ZButton block size="lg" icon="i-lucide-qr-code" :loading="repaying" :disabled="repaying" @click="emit('repay')">
-        Tạo mã mới
-      </ZButton>
+      <template v-if="manual">
+        <ZAlert color="warning" title="Mã QR đã hết hạn" />
+        <ZAlert color="info" title="Quán sẽ xác nhận khi nhận được tiền" description="Nếu bạn đã chuyển khoản, hãy báo quán bên dưới. Chưa chuyển thì tạo mã mới." />
+        <ZAlert v-if="reportedAt" color="success" title="Đã báo quán, vui lòng chờ xác nhận" />
+        <ZButton v-else block size="lg" icon="i-lucide-send" :loading="reporting" :disabled="reporting" @click="emit('report')">
+          Tôi đã chuyển khoản
+        </ZButton>
+        <ZButton block variant="secondary" size="lg" icon="i-lucide-qr-code" :loading="repaying" :disabled="repaying" @click="emit('repay')">
+          Tạo mã mới
+        </ZButton>
+      </template>
+      <template v-else>
+        <ZAlert
+          color="warning"
+          title="Mã QR đã hết hạn"
+          description="Nếu bạn đã chuyển khoản trước khi mã hết hạn, đừng chuyển lại: cửa hàng sẽ đối soát. Chưa chuyển thì hãy tạo mã mới."
+        />
+        <ZButton block size="lg" icon="i-lucide-qr-code" :loading="repaying" :disabled="repaying" @click="emit('repay')">
+          Tạo mã mới
+        </ZButton>
+      </template>
     </div>
   </ZCard>
 </template>

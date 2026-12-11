@@ -74,6 +74,22 @@ async function setStatus(member: TeamMember, next: 'ACTIVE' | 'DISABLED') {
   }
 }
 
+async function setTransfer(member: TeamMember, allowed: boolean) {
+  if (!isOwner.value || !activeStore.value || mutationPending.value) return
+  mutationPending.value = true
+  try {
+    await api(`/api/stores/${activeStore.value.id}/team/${member.userId}`, { method: 'PATCH', body: { canConfirmTransfers: allowed } })
+    toast.add({ color: 'success', title: allowed ? 'Đã cho phép xác nhận chuyển khoản' : 'Đã tắt quyền xác nhận chuyển khoản' })
+    await refresh()
+  }
+  catch (err) {
+    toast.add({ color: 'error', title: extractApiError(err).message })
+  }
+  finally {
+    mutationPending.value = false
+  }
+}
+
 async function revoke(id: string) {
   if (!isOwner.value || !activeStore.value || mutationPending.value) return
   mutationPending.value = true
@@ -111,7 +127,7 @@ async function revoke(id: string) {
         </template>
       </ZAlert>
 
-      <TeamMemberList v-else-if="team" :team="team" :mutation-pending="mutationPending" @set-status="setStatus" @revoke="revoke" />
+      <TeamMemberList v-else-if="team" :team="team" :mutation-pending="mutationPending" @set-status="setStatus" @set-transfer="setTransfer" @revoke="revoke" />
     </template>
   </div>
 </template>
