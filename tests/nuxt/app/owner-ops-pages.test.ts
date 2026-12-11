@@ -16,7 +16,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { token: 'invite-token' }, ful
 mockNuxtImport('navigateTo', () => mocks.navigate)
 const summary = { date: '2026-11-02', totalOrders: 3, completedCount: 1, cancelledCount: 1, grossVnd: 50000, collectedVnd: 20000, outstandingVnd: 30000, refundDueVnd: 0, collected: { CASH: 20000, SEPAY: 0, BANK_MANUAL: 0 } }
 const report = { range: '7d', fromDate: '2026-10-27', toDate: '2026-11-02', orderCount: 3, cancelledCount: 1, grossVnd: 50000, collectedVnd: 20000, averageOrderVnd: 25000, topProducts: [{ name: 'Trà đào', qty: 2, revenueVnd: 50000 }], daily: [] }
-const member = { userId: 'u1', email: 'staff@example.com', displayName: 'Nhân viên A', role: 'STAFF', status: 'ACTIVE', source: 'STORE', isSelf: false, canDisable: true }
+const member = { userId: 'u1', email: 'staff@example.com', displayName: 'Nhân viên A', role: 'STAFF', status: 'ACTIVE', source: 'STORE', isSelf: false, canDisable: true, canConfirmTransfers: false }
 beforeEach(() => {
   cleanup()
   clearNuxtData()

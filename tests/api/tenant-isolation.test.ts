@@ -1062,6 +1062,13 @@ describe('PR4 remaining authentication and full team mutation matrix', () => {
     if (status !== 200) expect(result.body).toMatchObject({ code: errorCodes[status] })
   })
 
+  it.each(matrix)('PATCH member transfer permission %s → %i', async (actor, status) => {
+    const member = await addStaff({ id: ids.storeA1, orgId: ids.orgA })
+    const result = await call('PATCH', `/api/stores/${ids.storeA1}/team/${member.userId}`, tokens[actor], { canConfirmTransfers: true })
+    expect(result.status).toBe(status)
+    if (status !== 200) expect(result.body).toMatchObject({ code: errorCodes[status] })
+  })
+
   it.each(matrix)('DELETE invitation %s → %i', async (actor, status) => {
     const created = await call('POST', `/api/stores/${ids.storeA1}/team/invitations`, tokens.ownerA, { email: `matrix-${randomUUID()}@example.com` })
     expect(created.status).toBe(201)
