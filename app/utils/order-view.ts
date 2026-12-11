@@ -7,6 +7,7 @@ const PAYMENT_EVENT_LABELS: Record<string, string> = {
   PAYMENT_CONFIRMED: 'Đã nhận chuyển khoản',
   PAYMENT_ASSIGNED: 'Chủ quán gán khoản chuyển khoản vào đơn',
   PAYMENT_MANUAL_BANK: 'Chủ quán xác nhận đã nhận chuyển khoản',
+  TRANSFER_CONFIRMED: 'Xác nhận đã nhận chuyển khoản',
   PAYMENT_REVIEW_REQUIRED: 'Có khoản chuyển khoản cần đối soát',
   PAYMENT_REVIEW_DISMISSED: 'Đã xử lý khoản chuyển khoản không khớp',
   PAYMENT_REFUNDED: 'Đã hoàn tiền cho khách',

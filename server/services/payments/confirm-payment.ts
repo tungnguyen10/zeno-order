@@ -10,7 +10,7 @@ export interface ConfirmArgs {
   paymentCodeAttemptId: string | null
   actorUserId: string | null
   late: boolean
-  eventType: 'PAYMENT_CONFIRMED' | 'PAYMENT_ASSIGNED' | 'PAYMENT_MANUAL_BANK'
+  eventType: 'PAYMENT_CONFIRMED' | 'PAYMENT_ASSIGNED' | 'PAYMENT_MANUAL_BANK' | 'TRANSFER_CONFIRMED'
   note: string | null
   metadata: Record<string, unknown>
 }
