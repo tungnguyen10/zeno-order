@@ -51,6 +51,31 @@ describe('AppOrderCard', () => {
     expect(screen.getByText('Chờ chuyển khoản')).toBeTruthy()
   })
 
+  it('shows manual transfer badges and the confirm button only when allowed', async () => {
+    const manual = order({
+      status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING',
+      createdAt: new Date(Date.now() - 23 * 60_000).toISOString(),
+      transfer: { manual: true, reportedAt: new Date().toISOString(), paymentCode: 'ZOABCD1234' },
+    })
+    const { emitted, rerender } = await renderSuspended(AppOrderCard, { props: { order: manual, now: Date.now(), canConfirm: true } })
+    expect(screen.getByText('Chờ xác nhận chuyển khoản')).toBeTruthy()
+    expect(screen.getByText('Khách báo đã chuyển')).toBeTruthy()
+    expect(screen.getByText(/Quá hạn · 23 phút/)).toBeTruthy()
+    expect(screen.getByText('ZOABCD1234')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Đã nhận tiền' }))
+    expect(emitted().confirmTransfer).toHaveLength(1)
+    await rerender({ canConfirm: false })
+    expect(screen.queryByRole('button', { name: 'Đã nhận tiền' })).toBeNull()
+  })
+
+  it('never offers the confirm button for a non-manual order even when allowed', async () => {
+    await renderSuspended(AppOrderCard, {
+      props: { order: order({ status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING' }), now: Date.now(), canConfirm: true },
+    })
+    expect(screen.queryByRole('button', { name: 'Đã nhận tiền' })).toBeNull()
+    expect(screen.queryByText('Chờ xác nhận chuyển khoản')).toBeNull()
+  })
+
   it('disables the actions while busy and opens the detail from the info area', async () => {
     const { emitted } = await renderSuspended(AppOrderCard, { props: { order: order(), busy: true, now: Date.now() } })
     expect((screen.getByRole('button', { name: 'Bắt đầu làm' }) as HTMLButtonElement).disabled).toBe(true)

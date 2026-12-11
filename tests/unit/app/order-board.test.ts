@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '../../../shared/types/orders'
-import { applyStatus, detectNewOrderIds, emptyCounts, mergePage, shiftCounts } from '../../../app/utils/order-board'
+import { applyStatus, detectNewOrderIds, emptyCounts, mergePage, shiftCounts, sortAwaiting, transferOverdueMinutes } from '../../../app/utils/order-board'
 
 const order = (id: string, status: BoardOrder['status'] = 'NEW'): BoardOrder => ({
   id, publicCode: id.toUpperCase(), status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
@@ -52,5 +52,23 @@ describe('shiftCounts', () => {
 describe('mergePage', () => {
   it('appends only unseen orders, preserving order', () => {
     expect(mergePage([order('a'), order('b')], [order('b'), order('c')]).map(o => o.id)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('manual transfer board helpers', () => {
+  const now = Date.parse('2026-12-10T03:00:00Z')
+  const at = (min: number) => new Date(now - min * 60_000).toISOString()
+  const manual = (id: string, createdAt: string, reportedAt: string | null): BoardOrder => ({
+    ...order(id, 'AWAITING_PAYMENT'), createdAt, transfer: { manual: true, reportedAt, paymentCode: null },
+  })
+
+  it('reports overdue minutes only past 15 minutes', () => {
+    expect(transferOverdueMinutes(at(15), now)).toBeNull()
+    expect(transferOverdueMinutes(at(23), now)).toBe(23)
+  })
+
+  it('puts reported orders first, then overdue, otherwise keeps order', () => {
+    const sorted = sortAwaiting([manual('old', at(30), null), manual('fresh', at(2), null), manual('rep', at(5), at(1))], now)
+    expect(sorted.map(o => o.id)).toEqual(['rep', 'old', 'fresh'])
   })
 })

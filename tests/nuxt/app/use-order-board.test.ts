@@ -147,4 +147,34 @@ describe('useOrderBoard request races', () => {
     await advance
   })
 
+  describe('confirmTransfer', () => {
+    const manualOrder = (): BoardOrder => ({ ...order('m1'), status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING', transfer: { manual: true, reportedAt: null, paymentCode: 'ZOABCD1234' } })
+    const awaiting = (orders: BoardOrder[]): BoardResponse => ({ ...response([]), orders, counts: { ...emptyCounts(), awaiting_payment: orders.length }, canConfirmTransfers: true })
+
+    it('exposes canConfirmTransfers and posts the expected payment status', async () => {
+      api.mockResolvedValueOnce(awaiting([manualOrder()])).mockResolvedValueOnce({}).mockResolvedValueOnce(awaiting([]))
+      const board = useOrderBoard(ref('s1'))
+      board.tab.value = 'awaiting_payment'
+      await board.reload()
+      expect(board.canConfirmTransfers.value).toBe(true)
+      await board.confirmTransfer(board.orders.value[0]!)
+      expect(api).toHaveBeenCalledWith('/api/stores/s1/orders/m1/confirm-transfer', { method: 'POST', body: { expectedPaymentStatus: 'PENDING' } })
+      expect(board.orders.value).toEqual([])
+    })
+
+    it('removes the card optimistically and rolls it back when the request fails', async () => {
+      const request = deferred<unknown>()
+      api.mockResolvedValueOnce(awaiting([manualOrder()])).mockReturnValueOnce(request.promise).mockResolvedValueOnce(awaiting([manualOrder()]))
+      const board = useOrderBoard(ref('s1'))
+      board.tab.value = 'awaiting_payment'
+      await board.reload()
+      const confirming = board.confirmTransfer(board.orders.value[0]!)
+      expect(board.orders.value).toEqual([])
+      expect(board.counts.value.awaiting_payment).toBe(0)
+      request.reject(new Error('conflict'))
+      await confirming
+      expect(board.orders.value.map(o => o.id)).toEqual(['m1'])
+      expect(board.orders.value[0]!.paymentStatus).toBe('PENDING')
+    })
+  })
 })
