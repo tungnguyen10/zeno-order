@@ -8,8 +8,9 @@ const props = defineProps<{
   check: PaymentAccountCheck | null
   busy: string | null
   fieldErrors: Record<string, string>
+  manualEnabled: boolean
 }>()
-const emit = defineEmits<{ check: [draft: PaymentAccountDraft], confirm: [] }>()
+const emit = defineEmits<{ check: [draft: PaymentAccountDraft], confirm: [], manual: [on: boolean] }>()
 
 const draft = reactive<PaymentAccountDraft>({ bankCode: '', accountNumber: '', accountHolder: '', vaNumber: null })
 watch(() => props.account, (account) => {
@@ -183,6 +184,16 @@ function retryImage() {
       color="success"
       title="Đã kiểm tra tài khoản"
       :description="`${account.bankName} · ${account.vaNumber ?? account.accountNumber} · ${account.accountHolder}`"
+    />
+
+    <ZSwitch
+      v-if="account?.qrCheckedAt"
+      class="mt-5"
+      :model-value="manualEnabled"
+      label="Nhận chuyển khoản, tôi tự xác nhận"
+      description="Khách quét QR có sẵn số tiền. Bạn kiểm tra app ngân hàng rồi bấm Đã nhận tiền trên đơn."
+      :disabled="busy !== null"
+      @update:model-value="value => emit('manual', value)"
     />
   </ZCard>
 </template>

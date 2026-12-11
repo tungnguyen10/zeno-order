@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PaymentAccountDto, SepayIntegrationDto } from '#shared/types/payment'
-import { PAYMENT_STEP_TITLES, paymentReadiness } from '../../../app/utils/payment-readiness'
+import { PAYMENT_STEP_TITLES, paymentReadiness, transferStatus } from '../../../app/utils/payment-readiness'
 
 const account = (over: Partial<PaymentAccountDto> = {}): PaymentAccountDto => ({
   id: 'acc-1', bankCode: 'VCB', bankName: 'Vietcombank', accountNumber: '9988776655', vaNumber: null,
@@ -35,6 +35,17 @@ describe('paymentReadiness', () => {
 
   it('never marks a test integration ready for real customer payments', () => {
     expect(paymentReadiness(account({ verifiedAt: '2026-11-01T06:01:00.000Z' }), integration({ environment: 'test', hasSecret: true, status: 'ACTIVE', accountIds: ['acc-1'] })).ready).toBe(false)
+  })
+
+  it('derives the transfer status from the account, SePay and the manual switch', () => {
+    const live = integration({ hasSecret: true, status: 'ACTIVE', accountIds: ['acc-1'] })
+    expect(transferStatus(null, null, true)).toBe('OFF')
+    expect(transferStatus(account({ qrCheckedAt: null }), null, true)).toBe('OFF')
+    expect(transferStatus(account(), null, false)).toBe('OFF')
+    expect(transferStatus(account(), null, true)).toBe('MANUAL')
+    expect(transferStatus(account({ verifiedAt: '2026-11-01T06:01:00.000Z' }), live, false)).toBe('AUTO')
+    expect(transferStatus(account(), live, true)).toBe('MANUAL')
+    expect(transferStatus(account({ verifiedAt: '2026-11-01T06:01:00.000Z' }), { ...live, environment: 'test' }, true)).toBe('MANUAL')
   })
 
   it('has a Vietnamese title for every step', () => {

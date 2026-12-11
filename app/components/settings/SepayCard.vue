@@ -42,7 +42,7 @@ function saveSecret() {
 </script>
 
 <template>
-  <ZCard title="Nhận tiền tự động (SePay)" description="SePay báo về khi khách chuyển khoản; đơn tự chuyển sang đã thanh toán." padding="lg">
+  <ZCard title="Tự động xác nhận (SePay, tuỳ chọn)" description="SePay báo về khi khách chuyển khoản; đơn tự chuyển sang đã thanh toán." padding="lg">
     <ZAlert v-if="!accountReady" color="info" title="Hoàn tất tài khoản nhận tiền trước" description="Kiểm tra tài khoản ở trên, sau đó quay lại đây để kết nối SePay." />
 
     <div v-else class="flex flex-col gap-4">

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { PAYMENT_STEP_TITLES } from '~/utils/payment-readiness'
+import { PAYMENT_STEP_TITLES, TRANSFER_STATUS_TITLES } from '~/utils/payment-readiness'
 const props = defineProps<{ storeId: string, orgId: string }>()
 
-const { account, integration, check, loading, loadFailed, busy, fieldErrors, generatedSecret, load, runCheck, confirm, start, link, saveSecret, regenerateSecret, activate, setAuthMode }
+const { account, manualEnabled, integration, check, loading, loadFailed, busy, fieldErrors, generatedSecret, load, runCheck, confirm, setManual, start, link, saveSecret, regenerateSecret, activate, setAuthMode }
   = usePaymentSetup({ storeId: () => props.storeId, orgId: () => props.orgId })
 const readiness = computed(() => paymentReadiness(account.value, integration.value))
+const status = computed(() => transferStatus(account.value, integration.value, manualEnabled.value))
 
 // The first valid webhook proves the credentials work, so bank transfer is switched on without another tap.
 watch(() => readiness.value.step, (step) => {
@@ -38,14 +39,16 @@ watch(() => [props.storeId, props.orgId], load)
     </ZAlert>
 
     <template v-else>
-      <ZAlert :color="readiness.ready ? 'success' : 'info'" :title="PAYMENT_STEP_TITLES[readiness.step]" />
+      <ZAlert :color="status === 'OFF' ? 'info' : 'success'" :title="status === 'OFF' ? PAYMENT_STEP_TITLES[readiness.step] : TRANSFER_STATUS_TITLES[status]" />
       <SettingsPaymentAccountCard
         :account="account"
         :check="check"
         :busy="busy"
         :field-errors="fieldErrors"
+        :manual-enabled="manualEnabled"
         @check="runCheck"
         @confirm="confirm"
+        @manual="setManual"
       />
       <SettingsSepayCard
         :integration="integration"

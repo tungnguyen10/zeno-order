@@ -15,9 +15,22 @@ const okCheck: PaymentAccountCheck = {
     transferContent: 'ZOTEST0000', imageUrl: 'https://vietqr.app/img?acc=9988776655&bank=970436&amount=2000&des=ZOTEST0000&template=qronly',
   },
 }
-const base = { account: null as PaymentAccountDto | null, check: null as PaymentAccountCheck | null, busy: null, fieldErrors: {} }
+const base = { account: null as PaymentAccountDto | null, check: null as PaymentAccountCheck | null, busy: null, fieldErrors: {}, manualEnabled: false }
 
 describe('PaymentAccountCard', () => {
+  it('shows the manual toggle only after the account is QR-checked and emits changes', async () => {
+    const { emitted } = await renderSuspended(PaymentAccountCard, { props: { ...base, account: account({ qrCheckedAt: '2026-12-10T00:00:00.000Z' }), manualEnabled: true } })
+    const toggle = screen.getByRole('switch', { name: 'Nhận chuyển khoản, tôi tự xác nhận' })
+    expect(screen.getByText('Khách quét QR có sẵn số tiền. Bạn kiểm tra app ngân hàng rồi bấm Đã nhận tiền trên đơn.')).toBeTruthy()
+    await fireEvent.click(toggle)
+    expect(emitted().manual).toEqual([[false]])
+  })
+
+  it('hides the manual toggle before the QR check', async () => {
+    await renderSuspended(PaymentAccountCard, { props: { ...base, account: account() } })
+    expect(screen.queryByRole('switch', { name: 'Nhận chuyển khoản, tôi tự xác nhận' })).toBeNull()
+  })
+
   it('emits the draft when the owner presses "Kiểm tra"', async () => {
     const { emitted } = await renderSuspended(PaymentAccountCard, { props: { ...base, account: account() } })
     await fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra' }))

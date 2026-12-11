@@ -8,7 +8,8 @@ export interface PaymentAccountDraft {
   vaNumber: string | null
 }
 
-type Busy = 'check' | 'confirm' | 'connect' | 'secret' | 'link' | 'activate' | 'authmode'
+type Busy = 'check' | 'confirm' | 'connect' | 'secret' | 'link' | 'activate' | 'authmode' | 'manual'
+type AccountsResponse = { account: PaymentAccountDto | null, manualTransferEnabled: boolean }
 
 function randomSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -20,6 +21,7 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
   const toast = useToast()
 
   const account = ref<PaymentAccountDto | null>(null)
+  const manualEnabled = shallowRef(false)
   const integration = ref<SepayIntegrationDto | null>(null)
   const check = ref<PaymentAccountCheck | null>(null)
   const loading = ref(true)
@@ -33,7 +35,9 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
   const orgPath = () => `/api/organizations/${toValue(ids.orgId)}/sepay-integrations`
 
   async function reloadAccount() {
-    account.value = (await api<{ account: PaymentAccountDto | null }>(storePath())).account
+    const res = await api<AccountsResponse>(storePath())
+    account.value = res.account
+    manualEnabled.value = res.manualTransferEnabled
   }
 
   let loadVersion = 0
@@ -46,11 +50,12 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     loadFailed.value = false
     try {
       const [accountRes, integrationRes] = await Promise.all([
-        api<{ account: PaymentAccountDto | null }>(store),
+        api<AccountsResponse>(store),
         api<{ integrations: SepayIntegrationDto[] }>(org),
       ])
       if (version !== loadVersion || store !== storePath() || org !== orgPath()) return
       account.value = accountRes.account
+      manualEnabled.value = accountRes.manualTransferEnabled
       integration.value = integrationRes.integrations.find(i => i.environment === 'live') ?? null
       check.value = null
     }
@@ -100,8 +105,14 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     return guarded('confirm', async () => {
       account.value = await api<PaymentAccountDto>(`${storePath()}/${current.id}/confirm-qr`, { method: 'POST', body: { revision } })
       check.value = null
+      manualEnabled.value = true
     }, 'Đã xác nhận tài khoản nhận tiền')
   }
+
+  const setManual = (on: boolean) => guarded('manual', async () => {
+    const store = await api<{ manualTransferEnabled: boolean }>(`/api/stores/${toValue(ids.storeId)}`, { method: 'PATCH', body: { manualTransferEnabled: on } })
+    manualEnabled.value = store.manualTransferEnabled
+  })
 
   const connect = () => guarded('connect', async () => {
     integration.value = await api<SepayIntegrationDto>(orgPath(), { method: 'POST', body: {} })
@@ -161,5 +172,5 @@ export function usePaymentSetup(ids: { storeId: MaybeRefOrGetter<string>, orgId:
     await reloadAccount()
   }, 'Đã bật nhận chuyển khoản')
 
-  return { account, integration, check, loading, loadFailed, busy, fieldErrors, generatedSecret, load, runCheck, confirm, connect, start, link, saveSecret, regenerateSecret, activate, setAuthMode }
+  return { account, manualEnabled, integration, check, loading, loadFailed, busy, fieldErrors, generatedSecret, load, runCheck, confirm, setManual, connect, start, link, saveSecret, regenerateSecret, activate, setAuthMode }
 }

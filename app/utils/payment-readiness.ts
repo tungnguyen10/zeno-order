@@ -26,3 +26,17 @@ export function paymentReadiness(
   if (integration.lastValidWebhookAt) return { step: 'ACTIVATE', ready: false }
   return { step: 'WAIT_WEBHOOK', ready: false }
 }
+
+export type TransferStatus = 'AUTO' | 'MANUAL' | 'OFF'
+
+export const TRANSFER_STATUS_TITLES: Record<TransferStatus, string> = {
+  AUTO: 'Đang nhận chuyển khoản · tự động',
+  MANUAL: 'Đang nhận chuyển khoản · xác nhận tay',
+  OFF: 'Chưa bật chuyển khoản',
+}
+
+export function transferStatus(account: PaymentAccountDto | null, integration: SepayIntegrationDto | null, manualEnabled: boolean): TransferStatus {
+  if (!account?.qrCheckedAt) return 'OFF'
+  if (account.verifiedAt && integration?.environment === 'live' && integration.status === 'ACTIVE' && integration.accountIds.includes(account.id)) return 'AUTO'
+  return manualEnabled ? 'MANUAL' : 'OFF'
+}

@@ -30,6 +30,7 @@ test('owner sets up bank transfer in few steps and a customer gets a correct, re
   await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Đúng tên, xác nhận' }).click()
   await expect(page.getByText('Đã kiểm tra tài khoản')).toBeVisible()
+  await expect(page.getByText('Đang nhận chuyển khoản · xác nhận tay')).toBeVisible()
 
   // Owner: one tap connects SePay and generates the secret to paste into SePay.
   await page.getByRole('button', { name: 'Bắt đầu kết nối' }).click()
@@ -41,7 +42,7 @@ test('owner sets up bank transfer in few steps and a customer gets a correct, re
   // PR6 will record the first valid webhook; simulate it here. The page picks it up and switches transfer on by itself.
   const [store] = await getDb().select().from(stores).where(eq(stores.slug, slug))
   await getDb().update(sepayIntegrations).set({ lastValidWebhookAt: new Date() }).where(eq(sepayIntegrations.orgId, store!.orgId))
-  await expect(page.getByText('Sẵn sàng nhận chuyển khoản')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Đang nhận chuyển khoản · tự động')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByLabel('Secret (dán vào SePay)')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('owner-payment-ready.png'), fullPage: true })
 

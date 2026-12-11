@@ -52,6 +52,27 @@ it('sends only the revision of the QR preview that was checked', async () => {
   expect(setup.check.value).toBeNull()
 })
 
+it('loads and toggles manual transfer', async () => {
+  api.mockResolvedValueOnce({ account: { id: 'a1' }, manualTransferEnabled: false }).mockResolvedValueOnce({ integrations: [] })
+  const setup = usePaymentSetup({ storeId: 's1', orgId: 'o1' })
+  await setup.load()
+  expect(setup.manualEnabled.value).toBe(false)
+  api.mockResolvedValueOnce({ manualTransferEnabled: true })
+  expect(await setup.setManual(true)).toBe(true)
+  expect(api).toHaveBeenLastCalledWith('/api/stores/s1', { method: 'PATCH', body: { manualTransferEnabled: true } })
+  expect(setup.manualEnabled.value).toBe(true)
+})
+
+it('turns manual transfer on locally once the QR check is confirmed', async () => {
+  api.mockResolvedValueOnce({ account: { id: 'a1' }, manualTransferEnabled: false }).mockResolvedValueOnce({ integrations: [] })
+  const setup = usePaymentSetup({ storeId: 's1', orgId: 'o1' })
+  await setup.load()
+  setup.check.value = { ok: true, revision: 'r1', issues: [], warnings: [], preview: null }
+  api.mockResolvedValueOnce({ id: 'a1', qrCheckedAt: 'now' })
+  expect(await setup.confirm()).toBe(true)
+  expect(setup.manualEnabled.value).toBe(true)
+})
+
 describe('one-tap SePay start', () => {
   const live = { id: 'live', environment: 'live', hasSecret: false, accountIds: [] as string[] }
 
