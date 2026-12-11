@@ -7,8 +7,6 @@ import { openStore, seedCartJson, seedMenu } from '../support/checkout-fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
 import { signUpAndOnboard } from './support/owner'
 
-const SECRET = 'e2e-hmac-secret-0123456789'
-
 test.afterAll(async () => {
   await closeDb()
 })
@@ -33,24 +31,18 @@ test('owner sets up bank transfer in few steps and a customer gets a correct, re
   await page.getByRole('button', { name: 'Đúng tên, xác nhận' }).click()
   await expect(page.getByText('Đã kiểm tra tài khoản')).toBeVisible()
 
-  // Owner: connect SePay; the secret is write-only.
-  await page.getByRole('button', { name: 'Kết nối SePay' }).click()
+  // Owner: one tap connects SePay and generates the secret to paste into SePay.
+  await page.getByRole('button', { name: 'Bắt đầu kết nối' }).click()
   await expect(page.getByLabel('URL webhook')).toHaveValue(/\/api\/webhooks\/sepay\/[A-Za-z0-9_-]{32}$/)
-  await page.getByLabel('Secret Key (HMAC-SHA256)').fill(SECRET)
-  await page.getByRole('button', { name: 'Lưu Secret' }).click()
+  await expect(page.getByLabel('Secret (dán vào SePay)')).toHaveValue(/^[0-9a-f]{64}$/)
   await expect(page.getByText('Đã lưu Secret Key').first()).toBeVisible()
-  await expect(page.getByLabel('Secret Key (HMAC-SHA256)')).toHaveCount(0)
-  await expect(page.locator('body')).not.toContainText(SECRET)
   await expect(page.getByText('Chờ giao dịch đầu tiên từ SePay').first()).toBeVisible()
 
-  // PR6 will record the first valid webhook; simulate it here.
+  // PR6 will record the first valid webhook; simulate it here. The page picks it up and switches transfer on by itself.
   const [store] = await getDb().select().from(stores).where(eq(stores.slug, slug))
   await getDb().update(sepayIntegrations).set({ lastValidWebhookAt: new Date() }).where(eq(sepayIntegrations.orgId, store!.orgId))
-  await page.reload()
-  await page.getByRole('tab', { name: 'Thanh toán' }).click()
-  await page.getByRole('button', { name: 'Bật nhận chuyển khoản' }).click()
-  await expect(page.getByText('Sẵn sàng nhận chuyển khoản')).toBeVisible()
-  await expect(page.locator('body')).not.toContainText(SECRET)
+  await expect(page.getByText('Sẵn sàng nhận chuyển khoản')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByLabel('Secret (dán vào SePay)')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('owner-payment-ready.png'), fullPage: true })
 
   // Customer: a BANK_QR order shows a correct QR.

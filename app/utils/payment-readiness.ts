@@ -6,7 +6,7 @@ export const PAYMENT_STEP_TITLES: Record<PaymentStep, string> = {
   ACCOUNT: 'Thêm tài khoản nhận tiền để bật chuyển khoản',
   CONFIRM_QR: 'Quét mã QR kiểm tra để xác nhận tài khoản',
   CONNECT_SEPAY: 'Kết nối SePay để tự động xác nhận tiền về',
-  SAVE_SECRET: 'Dán Secret Key từ SePay',
+  SAVE_SECRET: 'Hoàn tất kết nối SePay',
   LINK_ACCOUNT: 'Liên kết tài khoản với SePay',
   WAIT_WEBHOOK: 'Chờ giao dịch đầu tiên từ SePay',
   ACTIVATE: 'Sẵn sàng bật nhận chuyển khoản',
