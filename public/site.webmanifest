@@ -6,6 +6,22 @@
   "display": "standalone",
   "background_color": "#fdf6ec",
   "theme_color": "#8b5e3c",
+  "shortcuts": [
+    {
+      "name": "Màn hình bếp",
+      "short_name": "Bếp",
+      "description": "Mở màn hình bếp để làm đơn",
+      "url": "/app/kitchen",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Đơn hàng",
+      "short_name": "Đơn hàng",
+      "description": "Xem và xử lý các đơn đang chờ",
+      "url": "/app/orders",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
