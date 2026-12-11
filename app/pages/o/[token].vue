@@ -29,6 +29,23 @@ async function repay() {
   }
 }
 
+const reporting = shallowRef(false)
+
+async function report() {
+  if (reporting.value) return
+  reporting.value = true
+  try {
+    await $fetch(`/api/public/orders/${encodeURIComponent(token)}/transfer-reported`, { method: 'POST' })
+  }
+  catch (err) {
+    toast.add({ color: 'error', title: extractApiError(err).message })
+  }
+  finally {
+    try { await refresh() }
+    finally { reporting.value = false }
+  }
+}
+
 const order = ref<PublicOrderView | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
@@ -104,7 +121,11 @@ useVisiblePolling(refresh, { intervalMs: 4000, enabled: () => !notFound.value &&
         :total-vnd="order.totalVnd"
         :public-code="order.publicCode"
         :repaying="repaying"
+        :manual="order.manualConfirm"
+        :reported-at="order.transferReportedAt"
+        :reporting="reporting"
         @repay="repay"
+        @report="report"
         @expired="refresh"
       />
       <ZAlert
