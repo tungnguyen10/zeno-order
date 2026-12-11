@@ -11,12 +11,14 @@ import { buildTransferContent, buildVietQrUrl, generatePaymentCode as defaultGen
 
 export interface StoreScope { orgId: string, storeId: string }
 export interface OrderRef extends StoreScope { orderId: string }
+export type TransferVerification = 'AUTO' | 'MANUAL'
 export interface BankQrReceiver {
   accountId: string
   bankCode: string
   accountNumber: string
   vaNumber: string | null
   accountHolder: string
+  verification: TransferVerification
 }
 export interface AttemptDeps {
   now?: Date
@@ -50,39 +52,50 @@ export function toPaymentQr(row: AttemptRow): PaymentQr {
 }
 
 export async function findBankQrReceiver(db: DbOrTx, scope: StoreScope): Promise<BankQrReceiver | null> {
+  const liveSepay = exists(
+    db
+      .select({ one: sql`1` })
+      .from(integrationAccounts)
+      .innerJoin(sepayIntegrations, and(
+        eq(sepayIntegrations.orgId, integrationAccounts.orgId),
+        eq(sepayIntegrations.id, integrationAccounts.integrationId),
+      ))
+      .where(and(
+        eq(integrationAccounts.paymentAccountId, storePaymentAccounts.id),
+        eq(sepayIntegrations.status, 'ACTIVE'),
+        eq(sepayIntegrations.environment, 'live'),
+      )),
+  )
   const [row] = await db
-    .select()
+    .select({
+      account: storePaymentAccounts,
+      auto: sql<boolean>`(${storePaymentAccounts.verifiedAt} is not null and ${liveSepay})`,
+      manual: stores.manualTransferEnabled,
+    })
     .from(storePaymentAccounts)
+    .innerJoin(stores, and(eq(stores.orgId, storePaymentAccounts.orgId), eq(stores.id, storePaymentAccounts.storeId)))
     .where(and(
       eq(storePaymentAccounts.orgId, scope.orgId),
       eq(storePaymentAccounts.storeId, scope.storeId),
       eq(storePaymentAccounts.isActive, true),
       isNotNull(storePaymentAccounts.qrCheckedAt),
-      isNotNull(storePaymentAccounts.verifiedAt),
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(integrationAccounts)
-          .innerJoin(sepayIntegrations, and(
-            eq(sepayIntegrations.orgId, integrationAccounts.orgId),
-            eq(sepayIntegrations.id, integrationAccounts.integrationId),
-          ))
-          .where(and(
-            eq(integrationAccounts.paymentAccountId, storePaymentAccounts.id),
-            eq(sepayIntegrations.status, 'ACTIVE'),
-            eq(sepayIntegrations.environment, 'live'),
-          )),
-      ),
     ))
     .limit(1)
   if (!row) return null
+  const verification: TransferVerification | null = row.auto ? 'AUTO' : row.manual ? 'MANUAL' : null
+  if (!verification) return null
   return {
-    accountId: row.id,
-    bankCode: row.bankCode,
-    accountNumber: row.accountNumber,
-    vaNumber: row.vaNumber,
-    accountHolder: row.accountHolder,
+    accountId: row.account.id,
+    bankCode: row.account.bankCode,
+    accountNumber: row.account.accountNumber,
+    vaNumber: row.account.vaNumber,
+    accountHolder: row.account.accountHolder,
+    verification,
   }
+}
+
+export async function storeTransferMode(db: DbOrTx, scope: StoreScope): Promise<TransferVerification | null> {
+  return (await findBankQrReceiver(db, scope))?.verification ?? null
 }
 
 export async function requireBankQrReceiver(db: DbOrTx, scope: StoreScope): Promise<BankQrReceiver> {
