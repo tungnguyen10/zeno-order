@@ -62,6 +62,12 @@ describe('owner operations pages', { timeout: 30_000 }, () => {
     await waitFor(() => expect(mocks.api).toHaveBeenCalledWith('/api/stores/s1/team/u1', { method: 'PATCH', body: { status: 'DISABLED' } }))
   })
 
+  it('grants transfer confirmation to a staff member and reloads the member list', async () => {
+    await renderSuspended(TeamPanel)
+    await fireEvent.click(screen.getByRole('switch', { name: 'Được xác nhận chuyển khoản' }))
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith('/api/stores/s1/team/u1', { method: 'PATCH', body: { canConfirmTransfers: true } }))
+  })
+
   it('changes the report range and shows top products', async () => {
     await renderSuspended(ReportsPanel)
     expect(screen.getByText('Trà đào')).toBeTruthy()
