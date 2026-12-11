@@ -104,3 +104,17 @@ export function paymentStatusAfterCancel(current: PaymentStatus): PaymentStatus 
 export function canMarkCashPaid(order: { status: OrderStatus, paymentMethod: PaymentMethod, paymentStatus: PaymentStatus }): boolean {
   return order.paymentMethod === 'PAY_ON_RECEIPT' && order.paymentStatus === 'UNPAID' && order.status !== 'CANCELLED'
 }
+
+/**
+ * Khách được tự hủy (và "Sửa đơn") khi bếp chưa bắt đầu làm và chưa có tiền nào được ghi nhận.
+ * Server kiểm tra lại dưới khoá thanh toán; hàm này chỉ để quyết định có hiện nút hay không.
+ */
+export function canGuestCancel(order: { status: OrderStatus, paymentStatus: PaymentStatus }): boolean {
+  return (order.status === 'NEW' || order.status === 'AWAITING_PAYMENT')
+    && (order.paymentStatus === 'UNPAID' || order.paymentStatus === 'PENDING')
+}
+
+/** Bước kế tiếp là hoàn tất và đơn trả khi nhận chưa thu: gộp "thu tiền" và "hoàn tất" thành một chạm. */
+export function canCompleteWithCash(order: FlowOrder & { paymentMethod: PaymentMethod, paymentStatus: PaymentStatus }): boolean {
+  return primaryAction(order)?.nextStatus === 'COMPLETED' && canMarkCashPaid(order)
+}

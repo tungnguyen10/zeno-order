@@ -52,3 +52,8 @@ export const updateStoreInputSchema = z.object({
   pausedUntil: pausedUntilSchema.optional(),
 }).refine(value => Object.values(value).some(v => v !== undefined), 'Không có thay đổi nào')
 export type UpdateStoreInput = z.output<typeof updateStoreInputSchema>
+
+/** Nhân viên chỉ được tạm ngưng nhận đơn theo ba mức cố định (0 = mở lại); giờ mở cửa và cài đặt khác vẫn chỉ chủ quán. */
+export const STORE_PAUSE_MINUTES = [0, 30, 60] as const
+export const storePauseInputSchema = z.object({ minutes: z.union([z.literal(0), z.literal(30), z.literal(60)]) })
+export type StorePauseInput = z.output<typeof storePauseInputSchema>

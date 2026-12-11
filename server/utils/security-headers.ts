@@ -1,3 +1,9 @@
+import { QR_IMAGE_ORIGIN } from '../services/payments/payment-code'
+
+// The <img> tags on the guest payment panel and the account check point at QR_IMAGE_ORIGIN; derive the
+// CSP entry from it so the two can never drift apart again.
+const QR_IMG_SRC = new URL(QR_IMAGE_ORIGIN).origin
+
 function origin(value: string | undefined): string | undefined {
   try {
     const url = new URL(value ?? '')
@@ -19,7 +25,7 @@ export function securityHeaders(path: string, env = process.env): Record<string,
     'Content-Security-Policy': [
       "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'none'", "form-action 'self'",
       "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "font-src 'self' data:",
-      `img-src 'self' data: blob: https://qr.sepay.vn${storage ? ` ${storage}` : ''}`,
+      `img-src 'self' data: blob: ${QR_IMG_SRC} https://qr.sepay.vn${storage ? ` ${storage}` : ''}`,
       `connect-src 'self'${auth ? ` ${auth}` : ''}`, "frame-src 'none'",
     ].join('; '),
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { onboardingInputSchema, slugify, slugSchema, updateStoreInputSchema } from '#shared/schemas/identity'
+import { onboardingInputSchema, slugify, slugSchema, storePauseInputSchema, updateStoreInputSchema } from '#shared/schemas/identity'
 
 describe('slugify', () => {
   it.each([
@@ -50,5 +50,20 @@ describe('updateStoreInputSchema', () => {
 
   it('strips unknown fields such as slug or orgId', () => {
     expect(updateStoreInputSchema.parse({ name: 'Quán B', orgId: 'x', slug: 'y' })).toEqual({ name: 'Quán B' })
+  })
+})
+
+describe('storePauseInputSchema', () => {
+  it.each([0, 30, 60])('accepts %i minutes', (minutes) => {
+    expect(storePauseInputSchema.parse({ minutes })).toEqual({ minutes })
+  })
+
+  it.each([[-30], [15], [45], [90], [1440], [30.5], ['30'], [null], [undefined]])('rejects %j: staff only get the three fixed choices', (minutes) => {
+    expect(storePauseInputSchema.safeParse({ minutes }).success).toBe(false)
+  })
+
+  it('needs the field and ignores anything else, so staff cannot slip other store settings through', () => {
+    expect(storePauseInputSchema.safeParse({}).success).toBe(false)
+    expect(storePauseInputSchema.parse({ minutes: 30, isAcceptingOrders: false, name: 'x' })).toEqual({ minutes: 30 })
   })
 })

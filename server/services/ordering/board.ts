@@ -5,21 +5,15 @@ import { optionLabels } from '#shared/order-snapshot'
 import type { BoardOrder, BoardOrderItem, BoardResponse, OrderDetailResponse } from '#shared/types/orders'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
-import {
-  countByStatus,
-  findBoardRow,
-  findPayment,
-  listEvents,
-  listItems,
-  listOrders,
-  listStatusIds,
-  type OrderCursor,
-  type OrderRow,
-} from '../../repositories/orders'
+import { buildOrderFlags, FLAGGED_STATUSES } from '#shared/order-flags'
+import { toVnDate, vnDayRange } from '#shared/vn-date'
+import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findPayment, listEvents, listItems, listOrders, listRecentGuestCancels, listStatusIds, type OrderCursor, type OrderRow } from '../../repositories/orders'
 import { AppError } from '../../utils/errors'
 
 const PAGE_SIZE = 30
 const NEW_IDS_LIMIT = 100
+const GUEST_CANCEL_WINDOW_MS = 10 * 60_000
+const GUEST_CANCEL_LIMIT = 20
 const PG_TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:?\d{2})?$/
 const cursorTimestamp = z.string().regex(PG_TIMESTAMP).refine(value =>
   z.iso.date().safeParse(value.slice(0, 10)).success
@@ -88,6 +82,24 @@ function groupItems(rows: ItemRow[]): Map<string, BoardOrderItem[]> {
   return grouped
 }
 
+/** Cờ cảnh báo cho các đơn bếp còn phải làm: hai truy vấn gộp cho cả trang, không truy vấn theo từng đơn. */
+async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[], items: Map<string, BoardOrderItem[]>, now: Date) {
+  const open = rows.filter(row => FLAGGED_STATUSES.includes(row.status))
+  const tableIds = [...new Set(open.flatMap(row => (row.tableId ? [row.tableId] : [])))]
+  const phones = [...new Set(open.flatMap(row => (row.customerPhone ? [row.customerPhone] : [])))]
+  const [openByTable, cancelsByPhone] = await Promise.all([
+    countOpenOrdersByTable(db, scope, tableIds, FLAGGED_STATUSES),
+    countGuestCancelsByPhone(db, scope, phones, vnDayRange(toVnDate(now)).from),
+  ])
+  return new Map(open.map(row => [row.id, buildOrderFlags({
+    status: row.status,
+    totalVnd: row.totalVnd,
+    quantity: (items.get(row.id) ?? []).reduce((sum, item) => sum + item.qty, 0),
+    tableOpenOrders: row.tableId ? (openByTable.get(row.tableId) ?? null) : null,
+    phoneCancelsToday: row.customerPhone ? (cancelsByPhone.get(row.customerPhone) ?? 0) : null,
+  })]))
+}
+
 export async function listBoard(
   db: DbOrTx,
   ctx: StoreContext,
@@ -97,7 +109,8 @@ export async function listBoard(
   const limit = input.limit ?? PAGE_SIZE
   const cursor = input.cursor ? decodeCursor(input.cursor) : undefined
 
-  const [rows, counts, newOrderIds] = await Promise.all([
+  const now = new Date()
+  const [rows, counts, newOrderIds, guestCancels] = await Promise.all([
     listOrders(db, scope, {
       statuses: TAB_STATUSES[input.tab],
       direction: input.tab === 'other' ? 'desc' : 'asc',
@@ -106,15 +119,17 @@ export async function listBoard(
     }),
     countByStatus(db, scope),
     listStatusIds(db, scope, 'NEW', NEW_IDS_LIMIT),
+    listRecentGuestCancels(db, scope, new Date(now.getTime() - GUEST_CANCEL_WINDOW_MS), GUEST_CANCEL_LIMIT),
   ])
 
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   const items = groupItems(await listItems(db, scope, page.map(row => row.order.id)))
   const last = page.at(-1)
+  const flags = await flagsFor(db, scope, page.map(row => row.order), items, now)
 
   return {
-    orders: page.map(row => toBoardOrder(row.order, items.get(row.order.id) ?? [])),
+    orders: page.map(row => ({ ...toBoardOrder(row.order, items.get(row.order.id) ?? []), flags: flags.get(row.order.id) ?? [] })),
     nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAtCursor, id: last.order.id }) : null,
     counts: {
       new: counts.NEW ?? 0,
@@ -124,7 +139,8 @@ export async function listBoard(
       other: 0,
     },
     newOrderIds,
-    serverTime: new Date().toISOString(),
+    guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, at: row.at.toISOString() })),
+    serverTime: now.toISOString(),
   }
 }
 

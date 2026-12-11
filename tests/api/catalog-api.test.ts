@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { setup } from '@nuxt/test-utils/e2e'
 import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from '../../server/db/client'
 import { products, stores } from '../../server/db/schema'
 import { deleteObject, PRODUCT_IMAGES_BUCKET } from '../../server/services/storage'
@@ -163,7 +163,7 @@ describe('GET /api/public/stores/:slug/fulfillment', () => {
     expect(zone.status).toBe(201)
     const res = await call('GET', url())
     expect(res.body.modes.delivery).toEqual({ enabled: true, available: true })
-    expect(res.body.deliveryZones).toEqual([{ id: zone.body.id, name: 'Quận 1', feeVnd: 15000 }])
+    expect(res.body.deliveryZones).toEqual([{ id: zone.body.id, name: 'Quận 1', feeVnd: 15000, wards: [] }])
   })
 
   it.each([['unknown', 'khong-ton-tai'], ['500 characters', 'a'.repeat(500)]])('returns 404 for a %s slug', async (_label, slug) => {
@@ -195,6 +195,98 @@ function imageForm(bytes: Uint8Array, filename: string, type: string, field = 'f
 
 const imageKeyInDb = async () =>
   (await getDb().select({ key: products.imageKey }).from(products).where(and(eq(products.id, seed.productId), eq(products.orgId, seed.orgId), eq(products.storeId, seed.storeId))))[0]!.key
+
+describe('PATCH /api/stores/:id/products/:productId/availability', () => {
+  const path = (storeId = seed.storeId, productId = seed.productId) => `/api/stores/${storeId}/products/${productId}/availability`
+  const priceInDb = async () => (await getDb().select({ price: products.basePriceVnd }).from(products).where(eq(products.id, seed.productId)))[0]!.price
+  const menuProduct = async () => (await call('GET', `/api/public/stores/${seed.slug}/menu`)).body.products.find((p: { id: string }) => p.id === seed.productId)
+
+  it('lets staff mark an item sold out and back, and the public menu follows', async () => {
+    const off = await call('PATCH', path(), seed.staffToken, { isAvailable: false })
+    expect(off).toMatchObject({ status: 200, body: { id: seed.productId, isAvailable: false } })
+    expect(await menuProduct()).toMatchObject({ isAvailable: false })
+    const on = await call('PATCH', path(), seed.staffToken, { isAvailable: true })
+    expect(on).toMatchObject({ status: 200, body: { isAvailable: true } })
+    expect(await menuProduct()).toMatchObject({ isAvailable: true })
+  })
+
+  it('keeps every other product field owner-only', async () => {
+    expect((await call('PATCH', `/api/stores/${seed.storeId}/products/${seed.productId}`, seed.staffToken, { basePriceVnd: 1 })).status).toBe(403)
+    const smuggled = await call('PATCH', path(), seed.staffToken, { isAvailable: true, basePriceVnd: 1 })
+    expect(smuggled.status).toBe(200)
+    expect(await priceInDb()).toBe(35000)
+  })
+
+  it.each([[{}], [{ isAvailable: 'no' }], [{ isAvailable: null }]])('400 for body %j', async (body) => {
+    expect(await call('PATCH', path(), seed.staffToken, body)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+
+  it('401 without a session and 404 for a malformed product id', async () => {
+    expect((await call('PATCH', path(), null, { isAvailable: false })).status).toBe(401)
+    expect((await call('PATCH', path(seed.storeId, 'not-a-uuid'), seed.staffToken, { isAvailable: false })).status).toBe(404)
+  })
+
+  it('never reaches a store the caller does not belong to', async () => {
+    const res = await call('PATCH', path(), seed.otherOwnerToken, { isAvailable: false })
+    expect([403, 404]).toContain(res.status)
+    expect(await menuProduct()).toMatchObject({ isAvailable: true })
+  })
+})
+
+describe('POST /api/stores/:id/pause', () => {
+  const path = (storeId = seed.storeId) => `/api/stores/${storeId}/pause`
+  const pausedUntilInDb = async () => (await getDb().select({ at: stores.pausedUntil }).from(stores).where(eq(stores.id, seed.storeId)))[0]!.at
+  // Each case starts from an unpaused store, even when an earlier assertion failed half-way.
+  afterEach(async () => {
+    await getDb().update(stores).set({ pausedUntil: null }).where(eq(stores.id, seed.storeId))
+  })
+
+  it('lets staff pause for 30 minutes and resume, and the public menu shows the store as paused', async () => {
+    const before = Date.now()
+    const paused = await call('POST', path(), seed.staffToken, { minutes: 30 })
+    expect(paused.status).toBe(200)
+    const until = Date.parse(paused.body.pausedUntil)
+    expect(until).toBeGreaterThanOrEqual(before + 30 * 60_000 - 5_000)
+    expect(until).toBeLessThanOrEqual(Date.now() + 30 * 60_000 + 5_000)
+    expect((await pausedUntilInDb())!.getTime()).toBe(until)
+    const menu = await call('GET', `/api/public/stores/${seed.slug}/menu`)
+    expect(menu.body.store.pausedUntil).toBe(paused.body.pausedUntil)
+
+    const resumed = await call('POST', path(), seed.staffToken, { minutes: 0 })
+    expect(resumed).toMatchObject({ status: 200, body: { pausedUntil: null } })
+    expect(await pausedUntilInDb()).toBeNull()
+  })
+
+  it('lets the owner pause too, and an hour is an hour', async () => {
+    const res = await call('POST', path(), seed.ownerToken, { minutes: 60 })
+    expect(res.status).toBe(200)
+    expect(Date.parse(res.body.pausedUntil) - Date.now()).toBeGreaterThan(59 * 60_000)
+  })
+
+  it.each([[{}], [{ minutes: 15 }], [{ minutes: 1440 }], [{ minutes: -1 }], [{ minutes: '30' }]])('400 for body %j: only 0, 30 and 60 are allowed', async (body) => {
+    expect(await call('POST', path(), seed.staffToken, body)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+    expect(await pausedUntilInDb()).toBeNull()
+  })
+
+  it('does not let staff use it to change anything else about the store', async () => {
+    const [before] = await getDb().select().from(stores).where(eq(stores.id, seed.storeId))
+    const res = await call('POST', path(), seed.staffToken, { minutes: 30, isAcceptingOrders: !before!.isAcceptingOrders, name: 'Bị đổi tên' })
+    expect(res.status).toBe(200)
+    const [row] = await getDb().select().from(stores).where(eq(stores.id, seed.storeId))
+    expect(row).toMatchObject({ isAcceptingOrders: before!.isAcceptingOrders, name: before!.name })
+    expect((await call('PATCH', `/api/stores/${seed.storeId}`, seed.staffToken, { pausedUntil: null })).status).toBe(403)
+  })
+
+  it('401 without a session', async () => {
+    expect((await call('POST', path(), null, { minutes: 30 })).status).toBe(401)
+  })
+
+  it('never reaches a store the caller does not belong to', async () => {
+    const res = await call('POST', path(), seed.otherOwnerToken, { minutes: 30 })
+    expect([403, 404]).toContain(res.status)
+    expect(await pausedUntilInDb()).toBeNull()
+  })
+})
 
 describe('POST /api/stores/:id/products/:productId/image', () => {
   const path = () => `/api/stores/${seed.storeId}/products/${seed.productId}/image`

@@ -66,8 +66,14 @@ afterAll(async () => {
   await closeDb()
 })
 
+// Each order is a different guest: the per-phone cap on pending transfers (2) would otherwise trip.
+let guestSeq = 0
 const bankQrOrder = (slug: string, menu: SeededMenu, over: Record<string, unknown> = {}) =>
-  call('POST', `/api/public/stores/${slug}/orders`, null, pickupBody(menu, { paymentMethod: 'BANK_QR', ...over }))
+  call('POST', `/api/public/stores/${slug}/orders`, null, pickupBody(menu, {
+    paymentMethod: 'BANK_QR',
+    customer: { name: 'Lan', phone: `09${String(10_000 + (guestSeq += 1)).slice(-5)}678` },
+    ...over,
+  }))
 
 async function clearRateLimits() {
   await getDb().delete(rateLimits)

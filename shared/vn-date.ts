@@ -13,6 +13,11 @@ export function toVnDate(instant: Date): string {
   return new Date(instant.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
 }
 
+/** Giờ:phút theo giờ Việt Nam, ví dụ "14:05". */
+export function formatVnClock(instant: Date): string {
+  return new Date(instant.getTime() + VN_OFFSET_MS).toISOString().slice(11, 16)
+}
+
 export function addDays(date: string, days: number): string {
   const parsed = new Date(`${date}T00:00:00Z`)
   parsed.setUTCDate(parsed.getUTCDate() + days)

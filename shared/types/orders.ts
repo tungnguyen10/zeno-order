@@ -11,6 +11,12 @@ export interface BoardOrderItem {
   lineTotalVnd: number
 }
 
+/** Cảnh báo ngắn cho nhân viên: bàn đặt dồn, SĐT hay hủy, đơn lớn. Để tùy chọn nên fixture cũ không phải sửa. */
+export interface OrderFlag {
+  kind: 'TABLE_MULTI' | 'PHONE_CANCELS' | 'LARGE_ORDER'
+  count?: number
+}
+
 export interface BoardOrder {
   id: string
   publicCode: string
@@ -29,6 +35,7 @@ export interface BoardOrder {
   totalVnd: number
   createdAt: string
   items: BoardOrderItem[]
+  flags?: OrderFlag[]
 }
 
 export interface BoardResponse {
@@ -36,7 +43,15 @@ export interface BoardResponse {
   nextCursor: string | null
   counts: Record<BoardTab, number>
   newOrderIds: string[]
+  /** Đơn khách tự hủy trong 10 phút gần nhất: bếp cần bỏ phiếu đã in. */
+  guestCancels: GuestCancelNotice[]
   serverTime: string
+}
+
+export interface GuestCancelNotice {
+  id: string
+  publicCode: string
+  at: string
 }
 
 export interface OrderEventView {

@@ -63,6 +63,59 @@ export async function listStatusIds(db: DbOrTx, scope: OrderScope, status: Order
   return rows.map(row => row.id)
 }
 
+/**
+ * Đơn khách vừa tự hủy (để bếp bỏ phiếu đã in). Khách chỉ hủy được đơn NEW/AWAITING_PAYMENT, tức đơn tạo
+ * trong vòng 24 giờ, nên lọc trước theo orders_board_idx rồi mới join sự kiện.
+ */
+export async function listRecentGuestCancels(db: DbOrTx, scope: OrderScope, since: Date, limit: number) {
+  return db
+    .select({ id: orders.id, publicCode: orders.publicCode, at: orderEvents.createdAt })
+    .from(orders)
+    .innerJoin(orderEvents, and(eq(orderEvents.storeId, orders.storeId), eq(orderEvents.orderId, orders.id)))
+    .where(and(
+      inScope(scope),
+      eq(orders.status, 'CANCELLED'),
+      sql`${orders.createdAt} > ${new Date(since.getTime() - 86_400_000).toISOString()}::timestamptz`,
+      eq(orderEvents.eventType, 'CANCELLED'),
+      sql`${orderEvents.metadata}->>'by' = 'GUEST'`,
+      sql`${orderEvents.createdAt} > ${since.toISOString()}::timestamptz`,
+    ))
+    .orderBy(desc(orderEvents.createdAt))
+    .limit(limit)
+}
+
+/** Số đơn đang mở theo từng bàn (một truy vấn gộp cho cả trang). */
+export async function countOpenOrdersByTable(db: DbOrTx, scope: OrderScope, tableIds: string[], statuses: readonly OrderStatus[]) {
+  if (tableIds.length === 0) return new Map<string, number>()
+  const rows = await db
+    .select({ tableId: orders.tableId, n: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(and(inScope(scope), inArray(orders.tableId, tableIds), inArray(orders.status, [...statuses])))
+    .groupBy(orders.tableId)
+  return new Map(rows.flatMap(row => (row.tableId ? [[row.tableId, row.n] as const] : [])))
+}
+
+/** Số lần khách tự hủy kể từ `since`, theo SĐT (một truy vấn gộp cho cả trang). */
+export async function countGuestCancelsByPhone(db: DbOrTx, scope: OrderScope, phones: string[], since: Date) {
+  if (phones.length === 0) return new Map<string, number>()
+  const rows = await db
+    .select({ phone: orders.customerPhone, n: sql<number>`count(*)::int` })
+    .from(orders)
+    .innerJoin(orderEvents, and(eq(orderEvents.storeId, orders.storeId), eq(orderEvents.orderId, orders.id)))
+    .where(and(
+      inScope(scope),
+      inArray(orders.customerPhone, phones),
+      eq(orders.status, 'CANCELLED'),
+      // Lọc đơn theo thời gian tạo trước để dùng orders_board_idx, rồi mới nhìn sự kiện.
+      sql`${orders.createdAt} > ${new Date(since.getTime() - 86_400_000).toISOString()}::timestamptz`,
+      eq(orderEvents.eventType, 'CANCELLED'),
+      sql`${orderEvents.metadata}->>'by' = 'GUEST'`,
+      sql`${orderEvents.createdAt} >= ${since.toISOString()}::timestamptz`,
+    ))
+    .groupBy(orders.customerPhone)
+  return new Map(rows.flatMap(row => (row.phone ? [[row.phone, row.n] as const] : [])))
+}
+
 export async function listItems(db: DbOrTx, scope: OrderScope, orderIds: string[]) {
   if (orderIds.length === 0) return []
   return db
@@ -162,7 +215,8 @@ export async function insertOrderEvent(
   scope: OrderScope,
   event: {
     orderId: string
-    actorUserId: string
+    /** null = khách (qua guest token) hoặc hệ thống. */
+    actorUserId: string | null
     eventType: OrderEventType
     fromState?: OrderStatus | null
     toState?: OrderStatus | null

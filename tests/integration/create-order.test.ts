@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { checkoutInputSchema, type CheckoutBody } from '#shared/schemas/checkout'
 import { closeDb, getDb } from '../../server/db/client'
 import { deliveryZones, deliveryZoneWards, orderEvents, orderItems, orders, productOptionValues, products, rateLimits, storeTables, stores } from '../../server/db/schema'
+import { CHECKOUT_RATE_LIMIT } from '../../server/services/ordering/constants'
 import { createOrder, type CreateOrderDeps } from '../../server/services/ordering/create-order'
 import { AppError } from '../../server/utils/errors'
 import { decryptSecret } from '../../server/utils/crypto'
@@ -337,9 +338,11 @@ describe('createOrder — idempotency (Review Focus #8)', () => {
   })
 })
 
-// These cases execute ten real checkout transactions serially against one rate-limit row.
-// CI's remote DB round trips are slower than local; keep all ten checkouts and their assertions.
-describe('createOrder — rate limit', { timeout: 120_000 }, () => {
+// These cases execute LIMIT real checkout transactions serially against one rate-limit row.
+// Each order uses its own phone so the per-phone open-order cap (tested separately) never trips first.
+const LIMIT = CHECKOUT_RATE_LIMIT.limit
+const guest = (i: number) => ({ customer: { name: 'Lan', phone: `09${String(10_000_000 + i).slice(-8)}` } })
+describe('createOrder — rate limit', { timeout: 600_000 }, () => {
   beforeEach(() => {
     // Freeze the rate window, but leave socket and timeout timers real.
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -347,24 +350,24 @@ describe('createOrder — rate limit', { timeout: 120_000 }, () => {
   })
   afterEach(() => { vi.useRealTimers() })
 
-  it('allows 10 orders per ip+store per window, then 429, but still replays old keys', async () => {
-    const firstBody = pickupBody(menu)
+  it('allows LIMIT orders per ip+store per window, then 429, but still replays old keys', async () => {
+    const firstBody = pickupBody(menu, guest(0))
     const first = await place(firstBody)
-    for (let i = 1; i < 10; i++) await place(pickupBody(menu))
+    for (let i = 1; i < LIMIT; i++) await place(pickupBody(menu, guest(i)))
 
-    const error = await appError(place(pickupBody(menu)))
+    const error = await appError(place(pickupBody(menu, guest(LIMIT))))
     expect(error).toMatchObject({ code: 'RATE_LIMITED', status: 429 })
-    expect(await countOf(orders)).toBe(10)
+    expect(await countOf(orders)).toBe(LIMIT)
 
     const spent = await getDb().select().from(rateLimits)
     expect((await place(firstBody)).response).toEqual(first.response)
     expect(await getDb().select().from(rateLimits)).toEqual(spent)
-    await place(pickupBody(menu), { ip: '198.51.100.9' })
-    expect(await countOf(orders)).toBe(11)
+    await place(pickupBody(menu, guest(LIMIT + 1)), { ip: '198.51.100.9' })
+    expect(await countOf(orders)).toBe(LIMIT + 1)
   })
 
   it('counts rejected carts too, so spamming invalid orders is not free', async () => {
-    for (let i = 0; i < 10; i++) await appError(place(pickupBody(menu, { expectedTotalVnd: 1 })))
+    for (let i = 0; i < LIMIT; i++) await appError(place(pickupBody(menu, { expectedTotalVnd: 1 })))
     expect((await appError(place(pickupBody(menu)))).code).toBe('RATE_LIMITED')
     expect(await countOf(orders)).toBe(0)
   })
@@ -373,10 +376,10 @@ describe('createOrder — rate limit', { timeout: 120_000 }, () => {
     const other = await createStore(tenant.org.id, 'b')
     await openStore(other.id)
     const otherMenu = await seedMenu(other)
-    for (let i = 0; i < 10; i++) await place(pickupBody(menu))
-    expect(await appError(place(pickupBody(menu)))).toMatchObject({ code: 'RATE_LIMITED', status: 429 })
-    expect((await place(pickupBody(otherMenu), { slug: other.slug })).replayed).toBe(false)
-    expect(await countOf(orders)).toBe(11)
+    for (let i = 0; i < LIMIT; i++) await place(pickupBody(menu, guest(i)))
+    expect(await appError(place(pickupBody(menu, guest(LIMIT))))).toMatchObject({ code: 'RATE_LIMITED', status: 429 })
+    expect((await place(pickupBody(otherMenu, guest(LIMIT + 1)), { slug: other.slug })).replayed).toBe(false)
+    expect(await countOf(orders)).toBe(LIMIT + 1)
   })
 })
 

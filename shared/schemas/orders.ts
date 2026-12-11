@@ -13,10 +13,21 @@ export type BoardQuery = z.output<typeof boardQuerySchema>
 
 const orderStatus = z.enum(ORDER_STATUSES)
 
+/** Khách tự hủy qua guest token: chỉ khi bếp chưa làm. */
+export const guestCancelSchema = z.object({ expectedStatus: z.enum(['NEW', 'AWAITING_PAYMENT']) })
+export type GuestCancelInput = z.output<typeof guestCancelSchema>
+
 export const statusChangeSchema = z.object({
   expectedStatus: orderStatus,
   nextStatus: orderStatus,
-}).refine(value => value.expectedStatus !== value.nextStatus, 'Trạng thái mới phải khác trạng thái hiện tại')
+  /** Thu tiền mặt và hoàn tất trong cùng một giao dịch (đơn trả khi nhận). */
+  collectCash: z.boolean().optional(),
+})
+  .refine(value => value.expectedStatus !== value.nextStatus, 'Trạng thái mới phải khác trạng thái hiện tại')
+  .refine(value => !value.collectCash || value.nextStatus === 'COMPLETED', {
+    message: 'Chỉ thu tiền kèm khi hoàn tất đơn',
+    path: ['collectCash'],
+  })
 export type StatusChangeInput = z.output<typeof statusChangeSchema>
 
 export const cancelOrderSchema = z.object({

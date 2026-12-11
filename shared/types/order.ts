@@ -73,4 +73,21 @@ export interface PublicOrderView {
   createdAt: string
   store: { name: string, slug: string }
   qr: PaymentQr | null
+  /** Bếp chưa làm và chưa ghi nhận tiền: hiện nút "Sửa đơn" / "Hủy đơn". */
+  canGuestCancel: boolean
+}
+
+/** Một dòng đơn cũ dựng lại để nạp vào giỏ (cùng dạng với mục đơn gần đây ở client). */
+export interface ReorderItem {
+  productId: string
+  name: string
+  optionValueIds: string[]
+  quantity: number
+  note: string
+}
+
+export interface GuestCancelResponse {
+  publicCode: string
+  storeSlug: string
+  reorder: ReorderItem[]
 }

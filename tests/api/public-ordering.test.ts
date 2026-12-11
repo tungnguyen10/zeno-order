@@ -1,14 +1,15 @@
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
-import { count, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { and, count, eq, inArray } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from '../../server/db/client'
 import { orders, products } from '../../server/db/schema'
 import { breadItem, deliveryBody, openStore, pickupBody, seedMenu, teaItem, type SeededMenu } from '../support/checkout-fixtures'
 import { resetDb } from '../support/db'
 import { createTenant } from '../support/fixtures'
 import { findForbiddenKeys } from '../support/json'
+import { RATE_POLICIES } from '../../server/utils/rate-limit-policies'
 
 // This suite simulates an ingress that overwrites XFF to test distinct client IPs.
 // The production hardening suite separately proves untrusted XFF cannot bypass limits.
@@ -44,6 +45,13 @@ beforeAll(async () => {
   tenant = await createTenant('a')
   await openStore(tenant.store.id, { deliveryEnabled: true })
   menu = await seedMenu(tenant.store)
+})
+
+// Tests share one store and the fixture phone; finish their orders so each test is a fresh guest
+// and the per-phone open-order cap (2) only applies where a test exercises it on purpose.
+afterEach(async () => {
+  await getDb().update(orders).set({ status: 'COMPLETED' })
+    .where(and(eq(orders.storeId, tenant.store.id), inArray(orders.status, ['NEW', 'PREPARING', 'READY', 'DELIVERING'])))
 })
 
 afterAll(async () => {
@@ -111,13 +119,23 @@ describe('POST /api/public/stores/:slug/orders', () => {
     expect(await post(closed.store.slug, pickupBody(closedMenu))).toMatchObject({ status: 422, body: { code: 'STORE_CLOSED' } })
   })
 
-  it('429 RATE_LIMITED on the 11th new order from one ip, while other ips still work', async () => {
+  it('429 RATE_LIMITED once one ip exceeds the checkout ceiling, while other ips still work', async () => {
     const limited = await createTenant('limited')
     await openStore(limited.store.id)
     const limitedMenu = await seedMenu(limited.store)
-    for (let i = 0; i < 10; i++) expect((await post(limited.store.slug, pickupBody(limitedMenu), '192.0.2.77')).status).toBe(201)
-    expect(await post(limited.store.slug, pickupBody(limitedMenu), '192.0.2.77')).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED' } })
-    expect((await post(limited.store.slug, pickupBody(limitedMenu), '192.0.2.78')).status).toBe(201)
+    // Distinct phones so the per-phone open-order cap (2) does not trip before the ip ceiling.
+    const guest = (i: number) => ({ customer: { name: 'Lan', phone: `09${String(10_000_000 + i).slice(-8)}` } })
+    for (let i = 0; i < RATE_POLICIES.checkout.limit; i++) expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(i)), '192.0.2.77')).status).toBe(201)
+    expect(await post(limited.store.slug, pickupBody(limitedMenu, guest(100)), '192.0.2.77')).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED' } })
+    expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(101)), '192.0.2.78')).status).toBe(201)
+  })
+
+  it('429 RATE_LIMITED with a clear reason when one phone already has 2 orders in progress', async () => {
+    const busy = await createTenant('busy-phone')
+    await openStore(busy.store.id)
+    const busyMenu = await seedMenu(busy.store)
+    for (let i = 0; i < 2; i++) expect((await post(busy.store.slug, pickupBody(busyMenu))).status).toBe(201)
+    expect(await post(busy.store.slug, pickupBody(busyMenu))).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED', details: { reason: 'OPEN_ORDERS_LIMIT' } } })
   })
 })
 
