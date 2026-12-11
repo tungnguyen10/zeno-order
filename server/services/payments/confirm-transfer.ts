@@ -18,10 +18,10 @@ export async function confirmManualTransfer(
   input: { orderId: string, expectedPaymentStatus: 'PENDING' },
 ): Promise<{ orderId: string, publicCode: string, fulfillmentType: FulfillmentType, totalVnd: number }> {
   if (!uuid.safeParse(input.orderId).success) throw new AppError('NOT_FOUND', 'Không tìm thấy')
-  if (!(await canConfirmTransfer(db, ctx))) throw new AppError('FORBIDDEN', 'Bạn chưa được cấp quyền xác nhận chuyển khoản')
   return db.transaction(async (tx) => {
     await lockOrgPayments(tx, ctx.orgId)
-    const { attempts, order } = await lockOrderGraph(tx, { orgId: ctx.orgId, storeId: ctx.storeId, orderId: input.orderId })
+    if (!(await canConfirmTransfer(tx, ctx))) throw new AppError('FORBIDDEN', 'Bạn chưa được cấp quyền xác nhận chuyển khoản')
+    const { order } = await lockOrderGraph(tx, { orgId: ctx.orgId, storeId: ctx.storeId, orderId: input.orderId })
     if (!order) throw new AppError('NOT_FOUND', 'Không tìm thấy')
     if (order.paymentMethod !== 'BANK_QR' || order.status !== 'AWAITING_PAYMENT' || order.paymentStatus !== input.expectedPaymentStatus) throw conflict()
     // Only AUTO is refused: with the toggle off (null) already-pending orders stay confirmable.
@@ -33,7 +33,7 @@ export async function confirmManualTransfer(
       bankTransactionId: null,
       paymentCodeAttemptId: null,
       actorUserId: ctx.userId,
-      late: !attempts.some(a => a.status === 'PENDING'),
+      late: false,
       eventType: 'TRANSFER_CONFIRMED',
       note: null,
       metadata: {},

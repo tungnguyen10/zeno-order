@@ -86,12 +86,15 @@ export async function createOrder(
         totalVnd: result.response.totalVnd,
       })
     }
-    if (!result.replayed && result.response.status === 'AWAITING_PAYMENT'
-      && (await storeTransferMode(db, { orgId: store.orgId, storeId: store.id })) === 'MANUAL') {
-      await notifyTransferPending(db, { orgId: store.orgId, storeId: store.id }, {
-        publicCode: result.response.publicCode,
-        totalVnd: result.response.totalVnd,
-      })
+    if (!result.replayed && result.response.status === 'AWAITING_PAYMENT') {
+      // The order is already committed: a failed mode lookup must not turn it into an error.
+      const mode = await storeTransferMode(db, { orgId: store.orgId, storeId: store.id }).catch(() => null)
+      if (mode === 'MANUAL') {
+        await notifyTransferPending(db, { orgId: store.orgId, storeId: store.id }, {
+          publicCode: result.response.publicCode,
+          totalVnd: result.response.totalVnd,
+        })
+      }
     }
     return result
   }

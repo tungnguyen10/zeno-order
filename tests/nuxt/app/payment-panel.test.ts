@@ -96,10 +96,19 @@ describe('PaymentPanel (manual confirmation)', () => {
     expect((screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('does not offer the report button once the QR has lapsed', async () => {
-    await renderSuspended(PaymentPanel, { props: props({ manual: true, qr: qr({ expiresAt: new Date(Date.now() - 1000).toISOString() }) }) })
+  it('still lets the customer report, and shows the reported state, once the QR has lapsed or is gone', async () => {
+    const lapsed = qr({ expiresAt: new Date(Date.now() - 1000).toISOString() })
+    const { emitted, rerender } = await renderSuspended(PaymentPanel, { props: props({ manual: true, qr: lapsed }) })
     expect(screen.getByText('Mã QR đã hết hạn')).toBeTruthy()
+    expect(screen.getByText('Quán sẽ xác nhận khi nhận được tiền')).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: 'Tôi đã chuyển khoản' }))
+    expect(emitted().report).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Tạo mã mới' })).toBeTruthy()
+
+    await rerender({ qr: null, reportedAt: new Date().toISOString() })
     expect(screen.queryByRole('button', { name: 'Tôi đã chuyển khoản' })).toBeNull()
+    expect(screen.getByText('Đã báo quán, vui lòng chờ xác nhận')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tạo mã mới' })).toBeTruthy()
   })
 
   it('keeps the automatic copy and no report button when not manual', async () => {

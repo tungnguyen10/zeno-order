@@ -11,7 +11,12 @@ export async function reportTransfer(db: Db, ref: OrderRef, now = new Date()): P
   const pending = order.paymentMethod === 'BANK_QR' && order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING'
   if (!pending || (await storeTransferMode(db, ref)) === 'AUTO') throw new AppError('STATUS_CONFLICT', 'Đơn này không cần báo chuyển khoản')
   const updated = await db.update(orders).set({ transferReportedAt: now })
-    .where(and(eq(orders.id, order.id), isNull(orders.transferReportedAt)))
+    .where(and(
+      eq(orders.id, order.id),
+      eq(orders.status, 'AWAITING_PAYMENT'),
+      eq(orders.paymentStatus, 'PENDING'),
+      isNull(orders.transferReportedAt),
+    ))
     .returning({ id: orders.id })
   return {
     reported: updated.length === 1,

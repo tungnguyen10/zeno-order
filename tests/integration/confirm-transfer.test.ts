@@ -93,6 +93,14 @@ describe('confirmManualTransfer', () => {
     expect((await rowOf(order.id)).status).toBe('AWAITING_PAYMENT')
   })
 
+  it('does not flag a manual confirmation as a late payment after the QR expired', async () => {
+    const { t, account } = await manualStore('ct9')
+    const order = await pendingOrder(t, account.id)
+    await getDb().update(paymentAttempts).set({ status: 'EXPIRED' }).where(eq(paymentAttempts.orderId, order.id))
+    await confirmManualTransfer(getDb(), ownerCtx(t), { orderId: order.id, expectedPaymentStatus: 'PENDING' })
+    expect(await rowOf(order.id)).toMatchObject({ status: 'NEW', paymentStatus: 'PAID', latePayment: false })
+  })
+
   it('refuses non-transfer, cancelled or already paid orders', async () => {
     const { t } = await manualStore('ct6')
     const cash = await createOrderRow(t.store)
