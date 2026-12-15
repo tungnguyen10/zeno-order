@@ -140,6 +140,7 @@ async function submit() {
     recent.add({
       token: res.guestToken,
       publicCode: res.publicCode,
+      orderNumber: res.orderNumber,
       storeSlug: props.slug,
       storeName: props.storeName,
       totalVnd: res.totalVnd,

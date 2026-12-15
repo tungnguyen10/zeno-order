@@ -20,8 +20,10 @@ async function placeOrder(request: APIRequestContext, slug: string, body: unknow
     headers: { 'x-forwarded-for': `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}` },
   })
   expect(res.status()).toBe(201)
-  return (await res.json()) as { guestToken: string, publicCode: string }
+  return (await res.json()) as { guestToken: string, publicCode: string, orderNumber: string, dailyNumber: number }
 }
+
+const callNumber = (order: { dailyNumber: number }) => String(order.dailyNumber).padStart(4, '0')
 
 async function waitForHydration(page: Page) {
   await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as (HTMLElement & { __vue_app__?: unknown }) | null)?.__vue_app__))
@@ -37,7 +39,8 @@ test('shows code, progress, masked contact and totals, and follows status change
 
   await page.goto(`/o/${created.guestToken}`)
   await waitForHydration(page)
-  await expect(page.getByTestId('order-public-code')).toHaveText(`#${created.publicCode}`)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
   await expect(page.getByTestId('order-status')).toHaveText('Đã gửi quán')
   await expect(page.getByText('Giao hàng · Quận 1')).toBeVisible()
   await expect(page.getByText('Trà sữa trân châu')).toBeVisible()
@@ -96,7 +99,8 @@ test('an initial connection failure offers retry and recovers the order', async 
   await expect(page.getByText('Chưa tải được đơn hàng')).toBeVisible()
   await page.unroute(endpoint)
   await page.getByRole('button', { name: 'Thử lại' }).click()
-  await expect(page.getByTestId('order-public-code')).toHaveText(`#${created.publicCode}`)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
   await expect(page.getByText('Chưa tải được đơn hàng')).toHaveCount(0)
 })
 
@@ -121,7 +125,7 @@ test('tells the guest when the order is ready: banner, vibration and a new tab t
   await expect(banner).toBeVisible({ timeout: 12_000 })
   await expect(banner).toContainText('Món của bạn đã xong!')
   await expect(banner).toContainText('Mời bạn ra quầy nhận món')
-  await expect(banner).toContainText(`Đơn #${created.publicCode}`)
+  await expect(banner).toContainText(`Số của bạn: ${callNumber(created)}`)
   await expect(page).toHaveTitle(/🔔 Món đã xong/)
   expect(await vibrations()).toEqual([[200, 100, 200]])
   await expectNoHorizontalOverflow(page)
@@ -158,7 +162,7 @@ test('"Sửa đơn": cancels the order, then the menu reopens checkout with the 
   await waitForHydration(page)
   await expect(page.getByRole('button', { name: 'Sửa đơn' })).toBeVisible()
   await page.getByRole('button', { name: 'Sửa đơn' }).click()
-  await expect(page.getByRole('dialog')).toContainText(`Sửa đơn #${created.publicCode}?`)
+  await expect(page.getByRole('dialog')).toContainText(`Sửa đơn ${callNumber(created)}?`)
   await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Hủy và sửa đơn' }).click()
 

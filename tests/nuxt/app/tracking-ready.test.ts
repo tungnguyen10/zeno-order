@@ -65,11 +65,11 @@ describe('guest "món đã xong" alert on the tracking page', () => {
     const banner = screen.getByTestId('ready-banner')
     expect(banner.textContent).toContain('Món của bạn đã xong!')
     expect(banner.textContent).toContain('Mời bạn ra quầy nhận món')
-    expect(banner.textContent).toContain('Đơn #ABC123')
+    expect(banner.textContent).toContain('Số của bạn: 0042')
     expect(vibrate).toHaveBeenCalledWith([200, 100, 200])
     expect(mocks.chime.play).toHaveBeenCalledWith('ready')
     expect(mocks.chime.play).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => expect(title()).toBe('🔔 Món đã xong'))
+    await vi.waitFor(() => expect(title()).toBe('🔔 0042 đã xong'))
   })
 
   it('does not ring again on later polls while it stays READY', async () => {

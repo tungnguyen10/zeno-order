@@ -3,7 +3,7 @@ import { fireEvent, screen } from '@testing-library/vue'
 import { describe, expect, it, vi } from 'vitest'
 import AppReconciliationOrderCard from '~/components/app/ReconciliationOrderCard.vue'
 
-const order = { id: 'o1', publicCode: 'ZZ99XY', totalVnd: 55_000, heldVnd: 55_000 }
+const order = { id: 'o1', publicCode: 'ZZ99XY', orderNumber: '261214-0007', totalVnd: 55_000, heldVnd: 55_000 }
 
 function render(props: { kind: 'refund' | 'overdue', order?: typeof order | Omit<typeof order, 'heldVnd'> & { heldVnd?: number }, busy?: boolean }) {
   const onConfirm = vi.fn()
@@ -14,7 +14,7 @@ describe('AppReconciliationOrderCard', () => {
   it('refund: shows the amount to return and confirms with a prefilled editable note', async () => {
     const { onConfirm, done } = render({ kind: 'refund' })
     await done
-    expect(screen.getByText('#ZZ99XY')).toBeTruthy()
+    expect(screen.getByText('261214-0007')).toBeTruthy()
     expect(screen.getByText(/Cần hoàn 55\.000đ/)).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Đã hoàn tiền' }))
     expect((screen.getByLabelText('Ghi chú') as HTMLInputElement).value).toBe('Đã hoàn tiền qua chuyển khoản')

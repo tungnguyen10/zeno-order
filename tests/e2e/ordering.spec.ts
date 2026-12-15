@@ -54,7 +54,7 @@ test('pickup: fill name and phone, place the order, land on tracking, cart is em
 
   await placeButton(page).click()
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
-  await expect(page.getByTestId('order-public-code')).toBeVisible()
+  await expect(page.getByTestId('order-call-number')).toHaveText('0001')
   await expect(page.getByTestId('order-status')).toHaveText('Đã gửi quán')
   await expect(page.locator('meta[name=referrer]')).toHaveAttribute('content', 'no-referrer')
   const poll = await page.waitForRequest(request => request.url().includes('/api/public/orders/'))
@@ -66,7 +66,7 @@ test('pickup: fill name and phone, place the order, land on tracking, cart is em
 
   await page.goto(`/s/${store.slug}`)
   await expect(page.getByTestId('cart-bar')).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Đơn gần đây' })).toContainText(`#${row!.publicCode}`)
+  await expect(page.getByRole('navigation', { name: 'Đơn gần đây' })).toContainText(row!.orderNumber)
 })
 
 test('dine-in via QR: no form at all, open the cart and place', async ({ page }, testInfo) => {

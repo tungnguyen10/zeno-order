@@ -6,7 +6,8 @@ import type { PaymentQr } from '#shared/types/order'
 const props = defineProps<{
   qr: PaymentQr | null
   totalVnd: number
-  publicCode: string
+  /** Số khách dùng để đối chiếu với quán (số gọi `0042`). */
+  orderLabel: string
   repaying?: boolean
 }>()
 const emit = defineEmits<{ repay: [], expired: [] }>()
@@ -81,7 +82,7 @@ function retryImage() {
     <div v-if="showQr && qr" class="flex flex-col gap-4">
       <div class="text-center">
         <h2 class="text-lg font-semibold">
-          Chuyển khoản để hoàn tất đơn #{{ publicCode }}
+          Chuyển khoản để hoàn tất đơn {{ orderLabel }}
         </h2>
         <p class="mt-1 text-2xl font-semibold tabular-nums">
           {{ formatVnd(qr.amountVnd) }}

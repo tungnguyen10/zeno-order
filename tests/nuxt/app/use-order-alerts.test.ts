@@ -63,9 +63,14 @@ describe('guest cancellation alerts', () => {
     expect(play).toHaveBeenCalledTimes(1)
     expect(play).toHaveBeenCalledWith('cancel')
 
+    // Có số gọi thì báo đúng số in trên phiếu bếp.
+    cancels.value = [cancel('a'), cancel('b'), { ...cancel('c'), dailyNumber: 7 }]
+    await nextTick()
+    expect(add).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Đơn 0007 khách đã hủy' }))
+
     cancels.value = [cancel('a'), cancel('b')]
     await nextTick()
-    expect(add).toHaveBeenCalledTimes(1)
+    expect(add).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 

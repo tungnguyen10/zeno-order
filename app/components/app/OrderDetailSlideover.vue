@@ -6,6 +6,7 @@ import {
   FULFILLMENT_LABELS, PAYMENT_STATUS_LABELS, STATUS_LABELS,
   advanceTargets, canCancelOrder, canMarkCashPaid, transitionLabel,
 } from '#shared/order-flow'
+import { shortOrderNumber } from '#shared/order-number'
 import type { OrderDetailResponse } from '#shared/types/orders'
 
 const props = defineProps<{ storeId: string, orderId: string | null, role: 'OWNER' | 'STAFF' }>()
@@ -110,7 +111,7 @@ async function printTicket() {
   <USlideover
     v-model:open="open"
     side="right"
-    :title="order ? `Đơn ${order.publicCode}` : 'Chi tiết đơn'"
+    :title="order ? `Đơn ${order.orderNumber}` : 'Chi tiết đơn'"
     description="Chi tiết, thao tác và lịch sử của đơn hàng"
     :ui="{ content: 'w-full max-w-md' }"
   >
@@ -129,6 +130,15 @@ async function printTicket() {
 
       <div v-else-if="order" class="flex flex-col gap-5" data-testid="order-detail">
         <ZAlert v-if="error" color="warning" title="Không cập nhật được đơn" :description="error" />
+        <div class="flex flex-col gap-1">
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="font-mono text-xl font-semibold text-default" data-testid="detail-order-number">{{ order.orderNumber }}</span>
+            <AppCancelledBadge :by="order.cancelledBy" />
+          </p>
+          <p class="text-xs text-muted">
+            Số gọi {{ shortOrderNumber(order.dailyNumber) }} · mã tra cứu <span class="font-mono">{{ order.publicCode }}</span>
+          </p>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
           <ZBadge :status="order.status === 'CANCELLED' ? 'error' : 'info'">{{ STATUS_LABELS[order.status] }}</ZBadge>
           <ZBadge :status="paymentTone(order.paymentStatus)">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>
@@ -151,6 +161,8 @@ async function printTicket() {
           <p v-if="order.address" class="text-sm text-default">{{ order.address }}</p>
           <p v-if="order.notes" class="rounded-md bg-(--zeno-surface-inset) px-3 py-2 text-sm text-default">Ghi chú: {{ order.notes }}</p>
         </section>
+
+        <AppCustomerCard v-if="detail?.customer" :customer="detail.customer" />
 
         <section aria-label="Món đã đặt">
           <ul class="flex flex-col gap-2">

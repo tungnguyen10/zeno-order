@@ -1,3 +1,4 @@
+import { shortOrderNumber } from './order-number'
 import { VN_OFFSET_MINUTES } from './store-hours'
 
 export type TicketFulfillment = 'DINE_IN' | 'PICKUP' | 'DELIVERY'
@@ -12,6 +13,8 @@ export interface TicketOrderItem {
 /** The minimal order shape a kitchen ticket needs; a BoardOrder satisfies it. */
 export interface TicketOrder {
   publicCode: string
+  /** Số thứ tự trong ngày: phiếu in số gọi (`0042`) khớp với thẻ bếp. Thiếu thì in mã tra cứu. */
+  dailyNumber?: number
   fulfillmentType: TicketFulfillment
   tableName?: string | null
   customerName?: string | null
@@ -51,7 +54,7 @@ export function buildKitchenTicket(order: TicketOrder): KitchenTicket {
     ? order.tableName
     : PLACE_LABELS[order.fulfillmentType]
   return {
-    code: order.publicCode,
+    code: order.dailyNumber ? shortOrderNumber(order.dailyNumber) : order.publicCode,
     placeLabel,
     timeLabel: vnTimeLabel(order.createdAt),
     items: order.items.map(item => ({ name: item.name, qty: item.qty, options: item.options, note: item.note ?? null })),

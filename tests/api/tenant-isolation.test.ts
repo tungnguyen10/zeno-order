@@ -708,6 +708,39 @@ describe('GET /api/stores/:storeId/orders', () => {
   })
 })
 
+describe('GET /api/stores/:storeId/orders/search', () => {
+  const numberOf = async (orderId: string) =>
+    (await getDb().select({ n: orders.orderNumber }).from(orders).where(eq(orders.id, orderId)))[0]!.n
+  const searchUrl = (q: string, storeId = ids.storeA1) => `/api/stores/${storeId}/orders/search?q=${encodeURIComponent(q)}`
+
+  it('without token → 401', async () => {
+    expect(await call('GET', searchUrl('Lan'), null)).toMatchObject({ status: 401, body: { code: 'UNAUTHENTICATED' } })
+  })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const res = await call('GET', searchUrl(await numberOf(ops.orderA1)), tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) expect((res.body.orders as { id: string }[]).map(o => o.id)).toEqual([ops.orderA1])
+    else expect(res.body).toMatchObject({ code: errorCodes[status] })
+  })
+
+  it('only searches the store in the path, even when another store has the same order number', async () => {
+    const res = await call('GET', searchUrl(await numberOf(ops.orderB)), tokens.ownerA)
+    expect(res.status).toBe(200)
+    expect((res.body.orders as { id: string }[]).map(o => o.id)).not.toContain(ops.orderB)
+    expect(JSON.stringify(res.body)).not.toMatch(/guestToken|idempotencyKey/i)
+  })
+
+  it('is never cached', async () => {
+    const res = await fetch(searchUrl('Lan'), { headers: { authorization: `Bearer ${tokens.ownerA}` } })
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('rejects a query longer than 64 characters', async () => {
+    expect(await call('GET', searchUrl('a'.repeat(65)), tokens.ownerA)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+})
+
 describe('GET /api/stores/:storeId/orders/:orderId', () => {
   it.each(staffSees)('%s → %i', async (actor, status) => {
     const res = await call('GET', `/api/stores/${ids.storeA1}/orders/${ops.orderA1}`, tokens[actor])

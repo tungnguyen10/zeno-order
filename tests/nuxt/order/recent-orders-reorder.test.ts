@@ -27,7 +27,7 @@ describe('OrderRecentOrders re-order', () => {
     seedRecent()
     const { emitted } = await renderSuspended(OrderRecentOrders, { props: { slug: 'demo', products: [product], canOrder: true } })
 
-    await fireEvent.click(await screen.findByRole('button', { name: 'Đặt lại đơn ABC' }))
+    await fireEvent.click(await screen.findByRole('button', { name: 'Đặt lại đơn #ABC' }))
 
     await waitFor(() => {
       const cart = JSON.parse(localStorage.getItem('zeno:cart:demo') ?? '{"lines":[]}')
@@ -40,6 +40,6 @@ describe('OrderRecentOrders re-order', () => {
   it('hides the re-order button when there are no current products to order', async () => {
     seedRecent()
     await renderSuspended(OrderRecentOrders, { props: { slug: 'demo', products: [], canOrder: true } })
-    expect(screen.queryByRole('button', { name: 'Đặt lại đơn ABC' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Đặt lại đơn #ABC' })).toBeNull()
   })
 })

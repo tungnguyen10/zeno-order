@@ -15,7 +15,7 @@ const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
 describe('AppOrderCard', () => {
   it('shows code, items with options, total and customer', async () => {
     await renderSuspended(AppOrderCard, { props: { order: order(), now: Date.now() } })
-    expect(screen.getByText('K7M2PQ')).toBeTruthy()
+    expect(screen.getByTestId('order-number').textContent).toBe('0042')
     expect(screen.getByText(/Trà đào/)).toBeTruthy()
     expect(screen.getByText(/30% đường/)).toBeTruthy()
     expect(screen.getByText('50.000đ')).toBeTruthy()
@@ -54,7 +54,7 @@ describe('AppOrderCard', () => {
   it('disables the actions while busy and opens the detail from the info area', async () => {
     const { emitted } = await renderSuspended(AppOrderCard, { props: { order: order(), busy: true, now: Date.now() } })
     expect((screen.getByRole('button', { name: 'Bắt đầu làm' }) as HTMLButtonElement).disabled).toBe(true)
-    await fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn K7M2PQ/ }))
+    await fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết đơn 0042/ }))
     expect(emitted().open).toHaveLength(1)
   })
 
@@ -119,5 +119,17 @@ describe('AppOrderCard', () => {
     })
     const flags = screen.getByRole('list', { name: 'Cần chú ý' })
     expect(Array.from(flags.querySelectorAll('[role="listitem"]')).map(li => li.textContent?.trim())).toEqual(['Bàn có 3 đơn', 'SĐT đã hủy 2 lần', 'Đơn lớn'])
+  })
+
+  it('shows the full order number and who cancelled on a closed order', async () => {
+    await renderSuspended(AppOrderCard, { props: { order: order({ status: 'CANCELLED', cancelledBy: 'GUEST_EDIT' }), now: Date.now() } })
+    expect(screen.getByTestId('order-number').textContent).toBe('261214-0042')
+    expect(screen.getByTestId('cancelled-badge').textContent?.trim()).toBe('ĐÃ HỦY · Khách sửa đơn')
+  })
+
+  it('grows the call number past 9999 instead of truncating it', async () => {
+    await renderSuspended(AppOrderCard, { props: { order: order({ dailyNumber: 10000 }), now: Date.now() } })
+    expect(screen.getByTestId('order-number').textContent).toBe('10000')
+    expect(screen.queryByTestId('cancelled-badge')).toBeNull()
   })
 })

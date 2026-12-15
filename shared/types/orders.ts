@@ -1,5 +1,5 @@
 import type { FulfillmentType, OrderStatus, PaymentMethod, PaymentStatus } from '../enums'
-import type { BoardTab } from '../order-flow'
+import type { BoardTab, CancelledBy } from '../order-flow'
 
 export interface BoardOrderItem {
   id: string
@@ -40,6 +40,8 @@ export interface BoardOrder {
   createdAt: string
   items: BoardOrderItem[]
   flags?: OrderFlag[]
+  /** Ai đã hủy, chỉ có ở đơn CANCELLED trong tab "Khác", kết quả tìm kiếm và chi tiết đơn. Tùy chọn như `flags`. */
+  cancelledBy?: CancelledBy | null
 }
 
 export interface BoardResponse {
@@ -55,6 +57,8 @@ export interface BoardResponse {
 export interface GuestCancelNotice {
   id: string
   publicCode: string
+  /** Số gọi in trên phiếu bếp; tùy chọn để phản hồi cũ vẫn đọc được. */
+  dailyNumber?: number
   at: string
 }
 
@@ -75,10 +79,31 @@ export interface OrderPaymentView {
   recordedAt: string
 }
 
+/**
+ * Thẻ khách trong chi tiết đơn (chỉ nhân viên thấy). Số liệu chỉ tính đơn của cửa hàng này: `orderCount` = đơn không bị
+ * hủy, `totalSpentVnd` = đơn đã hoàn tất và đã thanh toán. Dữ liệu chỉ dùng nội bộ trong quán.
+ */
+export interface CustomerSummary {
+  id: string
+  name: string | null
+  phone: string
+  orderCount: number
+  completedCount: number
+  totalSpentVnd: number
+  firstOrderAt: string | null
+  lastOrderAt: string | null
+}
+
 export interface OrderDetailResponse {
   order: BoardOrder
   events: OrderEventView[]
   payment: OrderPaymentView | null
+  /** null khi đơn không có SĐT (thường là đơn tại bàn). */
+  customer: CustomerSummary | null
+}
+
+export interface OrderSearchResponse {
+  orders: BoardOrder[]
 }
 
 export interface OrderActionResult {
@@ -86,3 +111,4 @@ export interface OrderActionResult {
   status: OrderStatus
   paymentStatus: PaymentStatus
 }
+

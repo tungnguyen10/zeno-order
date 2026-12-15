@@ -66,3 +66,11 @@ export function formatDateTime(iso: string): string {
   const parts = Object.fromEntries(DATE_TIME.formatToParts(new Date(iso)).map(part => [part.type, part.value]))
   return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}`
 }
+
+const DATE_ONLY = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' })
+
+/** Ngày theo giờ Việt Nam, dạng `dd/MM/yyyy`. */
+export function formatDate(iso: string): string {
+  const parts = Object.fromEntries(DATE_ONLY.formatToParts(new Date(iso)).map(part => [part.type, part.value]))
+  return `${parts.day}/${parts.month}/${parts.year}`
+}

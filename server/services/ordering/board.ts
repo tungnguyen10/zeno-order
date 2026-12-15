@@ -1,16 +1,18 @@
 import { z } from 'zod'
 import type { OrderStatus } from '#shared/enums'
-import { TAB_STATUSES, type BoardTab } from '#shared/order-flow'
+import { cancelledByFromEvent, TAB_STATUSES, type BoardTab, type CancelledBy } from '#shared/order-flow'
+import { escapeLike, parseOrderQuery } from '#shared/order-number'
 import { optionLabels } from '#shared/order-snapshot'
-import type { BoardOrder, BoardOrderItem, BoardResponse, OrderDetailResponse } from '#shared/types/orders'
+import type { BoardOrder, BoardOrderItem, BoardResponse, CustomerSummary, OrderDetailResponse, OrderSearchResponse } from '#shared/types/orders'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
 import { buildOrderFlags, FLAGGED_STATUSES } from '#shared/order-flags'
 import { toVnDate, vnDayRange } from '#shared/vn-date'
-import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findPayment, listEvents, listItems, listOrders, listRecentGuestCancels, listStatusIds, type OrderCursor, type OrderRow } from '../../repositories/orders'
+import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findCustomerSummary, findPayment, listEvents, listItems, listLatestCancelEvents, listOrders, listRecentGuestCancels, listStatusIds, searchOrders, type OrderCursor, type OrderRow, type OrderScope, type OrderSearchFilter } from '../../repositories/orders'
 import { AppError } from '../../utils/errors'
 
 const PAGE_SIZE = 30
+const SEARCH_LIMIT = 30
 const NEW_IDS_LIMIT = 100
 const GUEST_CANCEL_WINDOW_MS = 10 * 60_000
 const GUEST_CANCEL_LIMIT = 20
@@ -84,6 +86,13 @@ function groupItems(rows: ItemRow[]): Map<string, BoardOrderItem[]> {
   return grouped
 }
 
+/** Ai đã hủy, cho các đơn CANCELLED trong `rows` (một truy vấn gộp; không có đơn hủy thì không truy vấn). */
+async function cancelledByFor(db: DbOrTx, scope: OrderScope, rows: OrderRow[]): Promise<Map<string, CancelledBy>> {
+  const ids = rows.filter(row => row.status === 'CANCELLED').map(row => row.id)
+  const events = await listLatestCancelEvents(db, scope, ids)
+  return new Map([...events].map(([id, event]) => [id, cancelledByFromEvent(event)]))
+}
+
 /** Cờ cảnh báo cho các đơn bếp còn phải làm: hai truy vấn gộp cho cả trang, không truy vấn theo từng đơn. */
 async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[], items: Map<string, BoardOrderItem[]>, now: Date) {
   const open = rows.filter(row => FLAGGED_STATUSES.includes(row.status))
@@ -128,10 +137,15 @@ export async function listBoard(
   const page = hasMore ? rows.slice(0, limit) : rows
   const items = groupItems(await listItems(db, scope, page.map(row => row.order.id)))
   const last = page.at(-1)
-  const flags = await flagsFor(db, scope, page.map(row => row.order), items, now)
+  const pageRows = page.map(row => row.order)
+  const [flags, cancelledBy] = await Promise.all([flagsFor(db, scope, pageRows, items, now), cancelledByFor(db, scope, pageRows)])
 
   return {
-    orders: page.map(row => ({ ...toBoardOrder(row.order, items.get(row.order.id) ?? []), flags: flags.get(row.order.id) ?? [] })),
+    orders: page.map(row => ({
+      ...toBoardOrder(row.order, items.get(row.order.id) ?? []),
+      flags: flags.get(row.order.id) ?? [],
+      cancelledBy: cancelledBy.get(row.order.id) ?? null,
+    })),
     nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAtCursor, id: last.order.id }) : null,
     counts: {
       new: counts.NEW ?? 0,
@@ -141,7 +155,7 @@ export async function listBoard(
       other: 0,
     },
     newOrderIds,
-    guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, at: row.at.toISOString() })),
+    guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, dailyNumber: row.dailyNumber, at: row.at.toISOString() })),
     serverTime: now.toISOString(),
   }
 }
@@ -150,13 +164,15 @@ export async function getOrderDetail(db: DbOrTx, ctx: StoreContext, orderId: str
   const scope = { orgId: ctx.orgId, storeId: ctx.storeId }
   const found = await findBoardRow(db, scope, orderId)
   if (!found) throw new AppError('NOT_FOUND', 'Không tìm thấy')
-  const [itemRows, eventRows, payment] = await Promise.all([
+  const [itemRows, eventRows, payment, cancelledBy, customer] = await Promise.all([
     listItems(db, scope, [orderId]),
     listEvents(db, scope, orderId),
     findPayment(db, scope, orderId),
+    cancelledByFor(db, scope, [found]),
+    found.customerId ? findCustomerSummary(db, scope, found.customerId) : null,
   ])
   return {
-    order: toBoardOrder(found, itemRows.map(toItem)),
+    order: { ...toBoardOrder(found, itemRows.map(toItem)), cancelledBy: cancelledBy.get(found.id) ?? null },
     events: eventRows.map(event => ({
       id: event.id,
       eventType: event.eventType,
@@ -169,5 +185,45 @@ export async function getOrderDetail(db: DbOrTx, ctx: StoreContext, orderId: str
     payment: payment
       ? { method: payment.method, amountVnd: payment.amountVnd, note: payment.note, recordedAt: payment.recordedAt.toISOString() }
       : null,
+    customer: customer ? toCustomerSummary(customer) : null,
+  }
+}
+
+function toCustomerSummary(row: NonNullable<Awaited<ReturnType<typeof findCustomerSummary>>>): CustomerSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    orderCount: row.orderCount,
+    completedCount: row.completedCount,
+    totalSpentVnd: row.totalSpentVnd,
+    firstOrderAt: row.firstOrderAt?.toISOString() ?? null,
+    lastOrderAt: row.lastOrderAt?.toISOString() ?? null,
+  }
+}
+
+/** Đổi từ khóa đã phân loại thành bộ lọc truy vấn; `null` khi từ khóa không đủ để tìm. */
+export function searchFilterFor(q: string, now: Date): OrderSearchFilter | null {
+  const query = parseOrderQuery(q)
+  switch (query.kind) {
+    case 'empty': return null
+    case 'order_number': return { kind: 'order_number', orderNumber: query.orderNumber }
+    case 'digits4': return { kind: 'digits4', dailyNumber: Number(query.digits), phoneSuffix: query.digits, today: toVnDate(now) }
+    case 'phone': return { kind: 'phone', phone: query.phone }
+    case 'phone_suffix': return { kind: 'phone_suffix', digits: query.digits }
+    case 'name': return { kind: 'name', patterns: query.tokens.map(token => `%${escapeLike(token)}%`) }
+  }
+}
+
+/** Tìm lịch sử đơn của cửa hàng theo số đơn, số gọi, SĐT hoặc tên (tối đa 30 kết quả). */
+export async function searchStoreOrders(db: DbOrTx, ctx: StoreContext, q: string): Promise<OrderSearchResponse> {
+  const scope = { orgId: ctx.orgId, storeId: ctx.storeId }
+  const filter = searchFilterFor(q, new Date())
+  if (!filter) return { orders: [] }
+  const rows = await searchOrders(db, scope, filter, SEARCH_LIMIT)
+  const [itemRows, cancelledBy] = await Promise.all([listItems(db, scope, rows.map(row => row.id)), cancelledByFor(db, scope, rows)])
+  const items = groupItems(itemRows)
+  return {
+    orders: rows.map(row => ({ ...toBoardOrder(row, items.get(row.id) ?? []), cancelledBy: cancelledBy.get(row.id) ?? null })),
   }
 }

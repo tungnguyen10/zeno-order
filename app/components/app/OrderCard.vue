@@ -4,6 +4,7 @@ import { formatAge } from '~/utils/time-ago'
 import type { OrderStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
 import { PAYMENT_STATUS_LABELS, canCompleteWithCash, canMarkCashPaid, primaryAction } from '#shared/order-flow'
+import { shortOrderNumber } from '#shared/order-number'
 import type { BoardOrder } from '#shared/types/orders'
 
 const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number }>()
@@ -18,6 +19,9 @@ const where = computed(() => orderPlaceLabel(props.order))
 const lines = computed(() => props.order.items.slice(0, MAX_LINES))
 const hidden = computed(() => Math.max(0, props.order.items.length - MAX_LINES))
 const contact = computed(() => [props.order.customerName, props.order.customerPhone].filter(Boolean).join(' · '))
+// Đơn đang làm: số gọi lớn để đọc/gọi tại quầy. Đơn đã đóng (tab "Khác"): số đầy đủ, vì số gọi lặp lại mỗi ngày.
+const closed = computed(() => props.order.status === 'COMPLETED' || props.order.status === 'CANCELLED')
+const label = computed(() => (closed.value ? props.order.orderNumber : shortOrderNumber(props.order.dailyNumber)))
 </script>
 
 <template>
@@ -27,11 +31,14 @@ const contact = computed(() => [props.order.customerName, props.order.customerPh
         <button
           type="button"
           class="flex min-h-11 w-full flex-col gap-2 rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          :aria-label="`Xem chi tiết đơn ${order.publicCode}`"
+          :aria-label="`Xem chi tiết đơn ${label}`"
           @click="emit('open')"
         >
           <span class="flex items-center justify-between gap-3">
-            <span class="font-mono text-xl font-semibold text-default">{{ order.publicCode }}</span>
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="font-mono font-semibold text-default" :class="closed ? 'text-lg' : 'text-2xl'" data-testid="order-number">{{ label }}</span>
+              <AppCancelledBadge :by="order.cancelledBy" />
+            </span>
             <span class="flex items-center gap-2">
               <ZBadge v-if="order.latePayment" status="warning" size="sm">Chuyển muộn</ZBadge>
               <ZBadge :status="paymentTone(order.paymentStatus)" size="sm">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>

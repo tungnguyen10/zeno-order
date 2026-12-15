@@ -22,11 +22,11 @@ const writingNote = ref(false)
 const note = ref('')
 
 const assignLabel = computed(() => {
-  const code = suggestion.value?.publicCode
+  const code = suggestion.value?.orderNumber
   const diff = comparison.value
-  if (!diff || diff.kind === 'EXACT') return `Gán vào đơn #${code}`
+  if (!diff || diff.kind === 'EXACT') return `Gán vào đơn ${code}`
   const word = diff.kind === 'UNDER' ? 'thiếu' : 'thừa'
-  return armed.value ? `Xác nhận nhận ${word} ${formatVnd(diff.diffVnd)}` : `Gán vào đơn #${code} (${word} ${formatVnd(diff.diffVnd)})`
+  return armed.value ? `Xác nhận nhận ${word} ${formatVnd(diff.diffVnd)}` : `Gán vào đơn ${code} (${word} ${formatVnd(diff.diffVnd)})`
 })
 
 function assign() {
@@ -85,7 +85,7 @@ function confirmOther() {
             Mã trên giao dịch thuộc:
           </dt>
           <dd class="font-mono text-default">
-            #{{ item.matchedOrder.publicCode }} ({{ formatVnd(item.matchedOrder.totalVnd) }})
+            {{ item.matchedOrder.orderNumber }} ({{ formatVnd(item.matchedOrder.totalVnd) }})
           </dd>
         </div>
       </dl>

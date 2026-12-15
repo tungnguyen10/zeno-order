@@ -77,7 +77,7 @@ export async function cancelOrderByGuest(db: Db, token: string, input: GuestCanc
       eventType: 'CANCELLED',
       fromState: order.status,
       toState: 'CANCELLED',
-      metadata: { by: 'GUEST', reason: 'Khách tự hủy', paymentStatus: { from: order.paymentStatus, to: 'UNPAID' } },
+      metadata: { by: 'GUEST', intent: input.intent ?? 'CANCEL', reason: input.intent === 'EDIT' ? 'Khách hủy để sửa đơn' : 'Khách tự hủy', paymentStatus: { from: order.paymentStatus, to: 'UNPAID' } },
     })
 
     const lines = await tx

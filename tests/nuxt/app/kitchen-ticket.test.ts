@@ -22,7 +22,7 @@ const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
 describe('KitchenTicket', () => {
   it('shows the code, the place, every line with options and notes, and the order note', async () => {
     await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
-    expect(screen.getByText('K7M2PQ')).toBeTruthy()
+    expect(screen.getByTestId('ticket-number').textContent).toBe('0042')
     expect(screen.getByText('Tại bàn · Bàn 05')).toBeTruthy()
     for (const name of ['Trà đào', 'Bánh mì', 'Cà phê sữa', 'Sinh tố bơ']) expect(screen.getByText(new RegExp(name))).toBeTruthy()
     expect(screen.getByText('30% đường, Thêm đào')).toBeTruthy()

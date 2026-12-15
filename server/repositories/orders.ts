@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { OrderStatus, PaymentStatus } from '#shared/enums'
 import type { OrderEventType } from '#shared/order-flow'
 import type { DbOrTx } from '../db/client'
-import { orderEvents, orderItems, orderPayments, orders, userProfiles } from '../db/schema'
+import { customers, orderEvents, orderItems, orderPayments, orders, userProfiles } from '../db/schema'
 
 export interface OrderScope {
   orgId: string
@@ -69,7 +69,7 @@ export async function listStatusIds(db: DbOrTx, scope: OrderScope, status: Order
  */
 export async function listRecentGuestCancels(db: DbOrTx, scope: OrderScope, since: Date, limit: number) {
   return db
-    .select({ id: orders.id, publicCode: orders.publicCode, at: orderEvents.createdAt })
+    .select({ id: orders.id, publicCode: orders.publicCode, dailyNumber: orders.dailyNumber, at: orderEvents.createdAt })
     .from(orders)
     .innerJoin(orderEvents, and(eq(orderEvents.storeId, orders.storeId), eq(orderEvents.orderId, orders.id)))
     .where(and(
@@ -150,6 +150,83 @@ export async function listEvents(db: DbOrTx, scope: OrderScope, orderId: string)
     .leftJoin(userProfiles, eq(userProfiles.userId, orderEvents.actorUserId))
     .where(and(eq(orderEvents.orgId, scope.orgId), eq(orderEvents.storeId, scope.storeId), eq(orderEvents.orderId, orderId)))
     .orderBy(asc(orderEvents.createdAt), asc(orderEvents.id))
+}
+
+/** Sự kiện mới nhất chuyển sang CANCELLED của từng đơn (một truy vấn gộp), để suy ra ai đã hủy. */
+export async function listLatestCancelEvents(db: DbOrTx, scope: OrderScope, orderIds: string[]) {
+  if (orderIds.length === 0) return new Map<string, { eventType: string, metadata: unknown }>()
+  const rows = await db
+    .selectDistinctOn([orderEvents.orderId], { orderId: orderEvents.orderId, eventType: orderEvents.eventType, metadata: orderEvents.metadata })
+    .from(orderEvents)
+    .where(and(
+      eq(orderEvents.orgId, scope.orgId),
+      eq(orderEvents.storeId, scope.storeId),
+      inArray(orderEvents.orderId, orderIds),
+      eq(orderEvents.toState, 'CANCELLED'),
+    ))
+    .orderBy(orderEvents.orderId, desc(orderEvents.createdAt), desc(orderEvents.id))
+  return new Map(rows.map(row => [row.orderId, { eventType: row.eventType, metadata: row.metadata }]))
+}
+
+/** Điều kiện tìm lịch sử đơn đã được phân loại sẵn (`parseOrderQuery`); mọi giá trị đều qua tham số, không ghép chuỗi. */
+export type OrderSearchFilter =
+  | { kind: 'order_number', orderNumber: string }
+  | { kind: 'digits4', dailyNumber: number, phoneSuffix: string, today: string }
+  | { kind: 'phone', phone: string }
+  | { kind: 'phone_suffix', digits: string }
+  | { kind: 'name', patterns: string[] }
+
+export async function searchOrders(db: DbOrTx, scope: OrderScope, filter: OrderSearchFilter, limit: number): Promise<OrderRow[]> {
+  const base = db.select().from(orders)
+  const newestFirst = [desc(orders.createdAt), desc(orders.id)]
+  switch (filter.kind) {
+    case 'order_number':
+      return base.where(and(inScope(scope), eq(orders.orderNumber, filter.orderNumber))).limit(limit)
+    case 'phone':
+      return base.where(and(inScope(scope), eq(orders.customerPhone, filter.phone))).orderBy(...newestFirst).limit(limit)
+    case 'phone_suffix':
+      return base.where(and(inScope(scope), sql`${orders.customerPhone} like ${`%${filter.digits}`}`)).orderBy(...newestFirst).limit(limit)
+    case 'digits4': {
+      // Số gọi lặp lại mỗi ngày: khớp số gọi trước (đơn hôm nay lên đầu, rồi ngày gần nhất), khớp đuôi SĐT sau.
+      const byNumber = eq(orders.dailyNumber, filter.dailyNumber)
+      return base
+        .where(and(inScope(scope), sql`(${byNumber} or ${orders.customerPhone} like ${`%${filter.phoneSuffix}`})`))
+        .orderBy(
+          sql`case when ${byNumber} then 0 else 1 end`,
+          sql`case when ${orders.orderDate} = ${filter.today}::date then 0 else 1 end`,
+          desc(orders.orderDate),
+          ...newestFirst,
+        )
+        .limit(limit)
+    }
+    case 'name': {
+      const words = filter.patterns.map(pattern => sql`${orders.customerNameSearch} like ${pattern} escape '\\'`)
+      return base.where(and(inScope(scope), ...words)).orderBy(...newestFirst).limit(limit)
+    }
+  }
+}
+
+/**
+ * Thẻ khách trong chi tiết đơn: thông tin khách (theo tổ chức) và số liệu CHỈ tính đơn của cửa hàng này.
+ * Một truy vấn gộp theo orders_customer_idx.
+ */
+export async function findCustomerSummary(db: DbOrTx, scope: OrderScope, customerId: string) {
+  const [row] = await db
+    .select({
+      id: customers.id,
+      name: customers.name,
+      phone: customers.phone,
+      orderCount: sql<number>`count(${orders.id}) filter (where ${orders.status} <> 'CANCELLED')::int`,
+      completedCount: sql<number>`count(${orders.id}) filter (where ${orders.status} = 'COMPLETED')::int`,
+      totalSpentVnd: sql<number>`coalesce(sum(${orders.totalVnd}) filter (where ${orders.status} = 'COMPLETED' and ${orders.paymentStatus} = 'PAID'), 0)`.mapWith(Number),
+      firstOrderAt: sql<Date | null>`min(${orders.createdAt}) filter (where ${orders.status} <> 'CANCELLED')`.mapWith(orders.createdAt),
+      lastOrderAt: sql<Date | null>`max(${orders.createdAt}) filter (where ${orders.status} <> 'CANCELLED')`.mapWith(orders.createdAt),
+    })
+    .from(customers)
+    .leftJoin(orders, and(eq(orders.orgId, customers.orgId), eq(orders.storeId, scope.storeId), eq(orders.customerId, customers.id)))
+    .where(and(eq(customers.orgId, scope.orgId), eq(customers.id, customerId)))
+    .groupBy(customers.id)
+  return row ?? null
 }
 
 export async function findPayment(db: DbOrTx, scope: OrderScope, orderId: string) {

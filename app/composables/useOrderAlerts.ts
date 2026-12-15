@@ -1,3 +1,4 @@
+import { shortOrderNumber } from '#shared/order-number'
 import type { GuestCancelNotice } from '#shared/types/orders'
 import { createChime } from '~/utils/chime'
 import { detectNewOrderIds } from '~/utils/order-board'
@@ -65,7 +66,7 @@ export function useOrderAlerts(
     seenCancels = new Set(ids)
     if (fresh.size === 0) return
     for (const item of cancels.filter(cancel => fresh.has(cancel.id))) {
-      toast.add({ color: 'warning', icon: 'i-lucide-ban', title: `Đơn #${item.publicCode} khách đã hủy`, description: 'Bỏ phiếu đã in, không làm món.' })
+      toast.add({ color: 'warning', icon: 'i-lucide-ban', title: `Đơn ${item.dailyNumber ? shortOrderNumber(item.dailyNumber) : `#${item.publicCode}`} khách đã hủy`, description: 'Bỏ phiếu đã in, không làm món.' })
     }
     if (soundOn.value && userActive) chime.play('cancel')
   })

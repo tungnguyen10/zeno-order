@@ -3,7 +3,7 @@ import { formatVnd } from '#shared/money'
 
 const props = defineProps<{
   kind: 'refund' | 'overdue'
-  order: { id: string, publicCode: string, totalVnd: number, heldVnd?: number }
+  order: { id: string, publicCode: string, orderNumber: string, totalVnd: number, heldVnd?: number }
   busy?: boolean
 }>()
 const emit = defineEmits<{ confirm: [note: string] }>()
@@ -31,7 +31,7 @@ function confirm() {
     <div class="flex flex-col gap-3">
       <div class="flex items-start justify-between gap-3">
         <p class="font-mono text-lg font-medium text-default">
-          #{{ order.publicCode }}
+          {{ order.orderNumber }}
         </p>
         <p class="font-mono text-default">
           {{ formatVnd(order.totalVnd) }}

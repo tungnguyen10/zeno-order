@@ -2,6 +2,7 @@
 import { customerStatusLabel, customerStatusTone, customerPaymentLabel, fulfillmentSummary } from '~/utils/order-labels'
 import { isTerminalStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
+import { shortOrderNumber } from '#shared/order-number'
 import type { GuestCancelResponse, PublicOrderView } from '#shared/types/order'
 import { createChime } from '~/utils/chime'
 import { savePendingReorder } from '~/utils/pending-reorder'
@@ -12,8 +13,10 @@ definePageMeta({ key: route => String(route.params.token) })
 
 const order = ref<PublicOrderView | null>(null)
 const isReady = computed(() => order.value?.status === 'READY')
+// Số gọi tại quầy (`0042`); số đầy đủ `YYMMDD-NNNN` chỉ là dòng phụ để đối chiếu với quán.
+const callNumber = computed(() => (order.value ? shortOrderNumber(order.value.dailyNumber) : ''))
 
-useHead({ title: computed(() => (isReady.value ? '🔔 Món đã xong' : 'Theo dõi đơn hàng')), meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'referrer', content: 'no-referrer' }] })
+useHead({ title: computed(() => (isReady.value ? `🔔 ${callNumber.value} đã xong` : 'Theo dõi đơn hàng')), meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'referrer', content: 'no-referrer' }] })
 
 const route = useRoute()
 const token = String(route.params.token ?? '')
@@ -74,7 +77,7 @@ async function confirmCancel() {
   try {
     const res = await $fetch<GuestCancelResponse>(`/api/public/orders/${encodeURIComponent(token)}/cancel`, {
       method: 'POST',
-      body: { expectedStatus: current.status },
+      body: { expectedStatus: current.status, intent: intent === 'edit' ? 'EDIT' : 'CANCEL' },
     })
     cancelIntent.value = null
     if (intent === 'edit') {
@@ -82,7 +85,7 @@ async function confirmCancel() {
       await navigateTo(backToMenu.value)
       return
     }
-    toast.add({ color: 'success', title: `Đã hủy đơn #${res.publicCode}` })
+    toast.add({ color: 'success', title: `Đã hủy đơn ${shortOrderNumber(current.dailyNumber)}` })
     await refresh()
   }
   catch (err) {
@@ -153,8 +156,8 @@ onBeforeUnmount(() => {
           <p class="mt-1 text-base">
             {{ readyMessage(order.fulfillmentType) }}
           </p>
-          <p class="mt-1 font-mono text-base">
-            Đơn #{{ order.publicCode }}
+          <p class="mt-1 text-base">
+            Số của bạn: <span class="font-mono text-lg font-semibold">{{ callNumber }}</span>
           </p>
         </template>
       </ZAlert>
@@ -163,9 +166,13 @@ onBeforeUnmount(() => {
         <p class="text-sm text-muted">
           {{ order.store.name }}
         </p>
-        <h1 class="text-h2 text-default">
-          Đơn <span class="font-mono" data-testid="order-public-code">#{{ order.publicCode }}</span>
+        <h1 class="flex flex-col gap-1">
+          <span class="text-sm font-medium text-muted">Số của bạn</span>
+          <span class="font-mono text-5xl font-semibold leading-none text-default" data-testid="order-call-number">{{ callNumber }}</span>
         </h1>
+        <p class="text-sm text-muted">
+          Mã đơn <span class="font-mono" data-testid="order-number">{{ order.orderNumber }}</span>
+        </p>
         <div>
           <ZBadge :status="customerStatusTone(order.status)" data-testid="order-status">
             {{ customerStatusLabel(order.status, order.fulfillmentType) }}
@@ -185,7 +192,7 @@ onBeforeUnmount(() => {
         v-if="order.paymentMethod === 'BANK_QR' && order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING'"
         :qr="order.qr"
         :total-vnd="order.totalVnd"
-        :public-code="order.publicCode"
+        :order-label="callNumber"
         :repaying="repaying"
         @repay="repay"
         @expired="refresh"
@@ -298,7 +305,7 @@ onBeforeUnmount(() => {
 
       <ZSheet
         v-model:open="cancelOpen"
-        :title="cancelIntent === 'edit' ? `Sửa đơn #${order.publicCode}?` : `Hủy đơn #${order.publicCode}?`"
+        :title="cancelIntent === 'edit' ? `Sửa đơn ${callNumber}?` : `Hủy đơn ${callNumber}?`"
         description="Bếp chưa làm món của đơn này."
       >
         <p class="text-default">
