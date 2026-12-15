@@ -36,6 +36,9 @@ const mode = ref<FulfillmentType>('PICKUP')
 const submitting = ref(false)
 const paymentMethod = shallowRef<PaymentMethod>('PAY_ON_RECEIPT')
 const notice = ref<Notice | null>(null)
+// Quyết định 8 (plan Giai đoạn 2): báo khách rằng quán lưu SĐT và lịch sử đơn, chỉ dùng trong quán.
+const PHONE_DATA_NOTICE = 'Quán lưu SĐT và lịch sử đơn để phục vụ bạn tốt hơn lần sau, chỉ dùng trong quán.'
+const phoneHelp = computed(() => (mode.value === 'DINE_IN' ? `Tuỳ chọn, để quán nhớ bạn lần sau. ${PHONE_DATA_NOTICE}` : PHONE_DATA_NOTICE))
 
 const atTable = computed(() => props.dineInEnabled && !!props.tableToken && !!props.tableLabel)
 const modes = computed<{ value: FulfillmentType, label: string }[]>(() => {
@@ -342,7 +345,7 @@ function handleError(err: unknown) {
             <ZFormField label="Tên của bạn" name="customer.name">
               <ZInput v-model="form.customer.name" size="lg" autocomplete="name" :maxlength="CHECKOUT_LIMITS.maxName" />
             </ZFormField>
-            <ZFormField label="Số điện thoại" name="customer.phone">
+            <ZFormField label="Số điện thoại" name="customer.phone" :help="phoneHelp">
               <ZInput v-model="form.customer.phone" size="lg" type="tel" inputmode="tel" autocomplete="tel" :maxlength="24" />
             </ZFormField>
           </component>

@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import CheckoutSheet from '~/components/order/CheckoutSheet.vue'
 
 const { cart, recentAdd, navigate } = vi.hoisted(() => ({ cart: { value: null as unknown }, recentAdd: vi.fn(), navigate: vi.fn() }))
-registerEndpoint('/api/public/stores/coffee/orders', { method: 'POST', handler: () => ({ guestToken: 'guest-token', publicCode: 'ABC123', totalVnd: 20000 }) })
+registerEndpoint('/api/public/stores/coffee/orders', { method: 'POST', handler: () => ({ guestToken: 'guest-token', publicCode: 'ABC123', orderNumber: '261215-0042', dailyNumber: 42, totalVnd: 20000 }) })
 mockNuxtImport('useCart', () => () => cart.value)
 mockNuxtImport('useRecentOrders', () => () => ({ add: recentAdd }))
 mockNuxtImport('navigateTo', () => navigate)
@@ -32,6 +32,7 @@ describe('checkout remembers the table for "Sửa đơn" / "Đặt thêm món"',
     const saved = await placeOrder()
     expect(saved).toMatchObject({
       token: 'guest-token',
+      orderNumber: '261215-0042',
       storeSlug: 'coffee',
       tableToken: 'table-token',
       items: [{ productId: 'bb035d85-268e-444f-8997-cf0b45ccfacc', quantity: 1, optionValueIds: [], note: '' }],
@@ -43,4 +44,21 @@ describe('checkout remembers the table for "Sửa đơn" / "Đặt thêm món"',
     const saved = await placeOrder({ tableToken: null, tableLabel: null })
     expect(saved).not.toHaveProperty('tableToken')
   })
+
+  it('tells the guest the shop keeps the phone number and history, and that it is optional at the table', async () => {
+    await renderSuspended(CheckoutSheet, { props, global })
+    const phone = screen.getByLabelText('Số điện thoại')
+    const notice = 'Quán lưu SĐT và lịch sử đơn để phục vụ bạn tốt hơn lần sau, chỉ dùng trong quán.'
+    expect(document.body.textContent).toContain(`Tuỳ chọn, để quán nhớ bạn lần sau. ${notice}`)
+    const describedBy = phone.getAttribute('aria-describedby') ?? ''
+    expect(describedBy.split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ')).toContain(notice)
+  })
+
+  it('shows only the data notice for a pickup order', async () => {
+    await renderSuspended(CheckoutSheet, { props: { ...props, tableToken: null, tableLabel: null }, global })
+    expect(screen.getByRole('radio', { name: 'Mang đi' }).getAttribute('aria-checked')).toBe('true')
+    expect(document.body.textContent).toContain('Quán lưu SĐT và lịch sử đơn để phục vụ bạn tốt hơn lần sau, chỉ dùng trong quán.')
+    expect(document.body.textContent).not.toContain('Tuỳ chọn, để quán nhớ bạn lần sau.')
+  })
 })
+
