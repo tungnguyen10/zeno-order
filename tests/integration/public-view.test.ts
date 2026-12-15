@@ -35,6 +35,8 @@ describe('getPublicOrderView', () => {
 
     expect(view).toEqual({
       publicCode: response.publicCode,
+      orderNumber: response.orderNumber,
+      dailyNumber: response.dailyNumber,
       status: 'NEW',
       paymentStatus: 'UNPAID',
       paymentMethod: 'PAY_ON_RECEIPT',

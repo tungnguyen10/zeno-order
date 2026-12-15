@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { customerNameSearch } from '#shared/order-number'
 import { orderTotals, priceLine, validateSelection, type OptionGroupRule } from '#shared/pricing'
 import { evaluateOpen, type OpeningHours } from '#shared/store-hours'
 import type { CheckoutInput } from '#shared/schemas/checkout'
@@ -11,9 +12,11 @@ import { deliveryZones, deliveryZoneWards, orderEvents, orderItems, orders, prod
 import { decryptSecret, encryptSecret } from '../../utils/crypto'
 import { AppError } from '../../utils/errors'
 import { generateToken, hashToken } from '../../utils/tokens'
+import { upsertCustomerForOrder } from '../customers/upsert-customer'
 import { createPaymentAttempt, getActiveQrForOrder, requireBankQrReceiver } from '../payments/attempts'
 import { notifyNewOrder } from '../push/notify'
 import { CHECKOUT_RATE_LIMIT, MAX_OPEN_ORDERS_PER_PHONE, MAX_OPEN_ORDERS_PER_TABLE, MAX_PENDING_TRANSFERS, MAX_PUBLIC_CODE_ATTEMPTS, OPEN_ORDER_STATUSES } from './constants'
+import { allocateOrderNumber } from './daily-number'
 import { generatePublicCode } from './public-code'
 import { consumeRateLimit } from './rate-limit'
 
@@ -117,6 +120,11 @@ async function placeOrder(tx: Tx, store: PublicStore, input: CheckoutInput, ip: 
   }
   const { payment, place, lines, totals, bankQrReceiver } = prepared
 
+  // Thứ tự khóa cố định để không deadlock: dòng đếm số đơn → dòng khách → insert đơn. Số được cấp đúng một lần,
+  // vòng thử lại publicCode bên dưới không cấp số mới.
+  const number = await allocateOrderNumber(tx, { orgId: store.orgId, storeId: store.id })
+  const customerId = await upsertCustomerForOrder(tx, { orgId: store.orgId, phone: input.customer.phone, name: input.customer.name })
+
   const guestToken = generateToken()
   const makeCode = deps.generatePublicCode ?? generatePublicCode
   let order: OrderRow | undefined
@@ -127,6 +135,9 @@ async function placeOrder(tx: Tx, store: PublicStore, input: CheckoutInput, ip: 
         orgId: store.orgId,
         storeId: store.id,
         publicCode: makeCode(),
+        orderDate: number.orderDate,
+        dailyNumber: number.dailyNumber,
+        orderNumber: number.orderNumber,
         guestTokenHash: hashToken(guestToken),
         guestTokenEncrypted: encryptSecret(guestToken),
         fulfillmentType: input.fulfillmentType,
@@ -134,6 +145,8 @@ async function placeOrder(tx: Tx, store: PublicStore, input: CheckoutInput, ip: 
         tableLabel: place.tableLabel,
         customerName: input.customer.name,
         customerPhone: input.customer.phone,
+        customerNameSearch: customerNameSearch(input.customer.name),
+        customerId,
         deliveryZoneId: place.zoneId,
         deliveryZoneName: place.zoneName,
         deliveryWardCode: place.wardCode,
@@ -188,7 +201,7 @@ async function placeOrder(tx: Tx, store: PublicStore, input: CheckoutInput, ip: 
   await deps.beforeCommit?.(tx)
 
   return {
-    response: { publicCode: order.publicCode, guestToken, status: order.status, paymentStatus: order.paymentStatus, totalVnd: order.totalVnd, ...(qr ? { qr } : {}) },
+    response: { publicCode: order.publicCode, orderNumber: order.orderNumber, dailyNumber: order.dailyNumber, guestToken, status: order.status, paymentStatus: order.paymentStatus, totalVnd: order.totalVnd, ...(qr ? { qr } : {}) },
     replayed: false,
   }
 }
@@ -283,6 +296,8 @@ async function replay(db: DbOrTx, order: OrderRow): Promise<CreateOrderResult> {
   return {
     response: {
       publicCode: order.publicCode,
+      orderNumber: order.orderNumber,
+      dailyNumber: order.dailyNumber,
       guestToken: decryptSecret(order.guestTokenEncrypted),
       status: order.status,
       paymentStatus: order.paymentStatus,

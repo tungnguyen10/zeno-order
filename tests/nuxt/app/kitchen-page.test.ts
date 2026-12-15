@@ -19,7 +19,7 @@ mockNuxtImport('useVisiblePolling', () => (task: () => unknown, opts: { interval
 mockNuxtImport('useScreenWakeLock', () => () => undefined)
 
 const order = (id: string, status: BoardOrder['status'], minutesAgo: number, over: Partial<BoardOrder> = {}): BoardOrder => ({
-  id, publicCode: id.toUpperCase().padEnd(6, '0'), status, fulfillmentType: 'DINE_IN', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
+  id, publicCode: id.toUpperCase().padEnd(6, '0'), orderNumber: '261214-0042', dailyNumber: 42, status, fulfillmentType: 'DINE_IN', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
   tableName: 'Bàn 1', customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10_000,
   createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
   items: [{ id: `${id}-1`, name: 'Trà đào', qty: 2, options: [], note: null, unitPriceVnd: 5000, lineTotalVnd: 10_000 }],

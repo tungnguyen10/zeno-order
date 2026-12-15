@@ -63,7 +63,7 @@ describe('POST /api/public/stores/:slug/orders', () => {
     const res = await post(tenant.store.slug, pickupBody(menu))
     expect(res.status).toBe(201)
     expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(Object.keys(res.body).sort()).toEqual(['guestToken', 'paymentStatus', 'publicCode', 'status', 'totalVnd'])
+    expect(Object.keys(res.body).sort()).toEqual(['dailyNumber', 'guestToken', 'orderNumber', 'paymentStatus', 'publicCode', 'status', 'totalVnd'])
     expect(res.body).toMatchObject({ status: 'NEW', paymentStatus: 'UNPAID', totalVnd: 70_000 })
     expect(findForbiddenKeys(res.body)).toEqual([])
   })

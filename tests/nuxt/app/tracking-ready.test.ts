@@ -16,7 +16,7 @@ let current: PublicOrderView
 registerEndpoint('/api/public/orders/ready-token', () => current)
 
 const view = (over: Partial<PublicOrderView> = {}): PublicOrderView => ({
-  publicCode: 'ABC123', status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'PICKUP', tableLabel: null,
+  publicCode: 'ABC123', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'PICKUP', tableLabel: null,
   deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000,
   createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: false, ...over,
 })

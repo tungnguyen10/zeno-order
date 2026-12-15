@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { getDb } from '../../server/db/client'
 import { orders, stores } from '../../server/db/schema'
+import { allocateOrderNumber } from '../../server/services/ordering/daily-number'
 import type { CheckoutBody } from '../../shared/schemas/checkout'
 import { createOptionGroup, createProduct, createTable, createZone } from './fixtures'
 
@@ -95,10 +96,18 @@ export function deliveryBody(menu: SeededMenu, over: Partial<CheckoutBody> = {})
 
 /** Raw insert that bypasses createOrder; defaults satisfy every constraint. */
 export async function insertRawOrder(store: StoreRef, over: Partial<typeof orders.$inferInsert> = {}) {
+  // Số đơn lấy từ bộ đếm thật của cửa hàng (như createOrder). Test tự truyền `orderNumber` (kèm ngày + số) thì bỏ qua bộ
+  // đếm, ví dụ để kiểm tra ràng buộc của chính bảng orders mà không bị FK của bộ đếm chặn trước.
+  const number = over.orderNumber && over.orderDate && over.dailyNumber
+    ? { orderDate: over.orderDate, dailyNumber: over.dailyNumber, orderNumber: over.orderNumber }
+    : await getDb().transaction(tx => allocateOrderNumber(tx, { orgId: store.orgId, storeId: store.id }))
   const [row] = await getDb().insert(orders).values({
     orgId: store.orgId,
     storeId: store.id,
     publicCode: randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase(),
+    orderDate: number.orderDate,
+    dailyNumber: number.dailyNumber,
+    orderNumber: number.orderNumber,
     guestTokenHash: randomUUID(),
     guestTokenEncrypted: 'v1.x.y.z',
     fulfillmentType: 'PICKUP',

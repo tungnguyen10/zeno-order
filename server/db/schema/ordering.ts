@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { FULFILLMENT_TYPES, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../../../shared/enums'
 import type { OrderItemOptionSnapshot } from '../../../shared/types/order'
 import { deliveryZones, products, storeTables } from './catalog'
+import { customers } from './customers'
 import { stores, timestamps, userProfiles } from './identity'
 
 export const fulfillmentType = pgEnum('fulfillment_type', FULFILLMENT_TYPES)
@@ -17,6 +18,10 @@ export const orders = pgTable('orders', {
   orgId: uuid('org_id').notNull(),
   storeId: uuid('store_id').notNull(),
   publicCode: text('public_code').notNull(),
+  // Ngày đặt theo giờ Việt Nam, số thứ tự trong ngày của cửa hàng, và số đầy đủ `YYMMDD-NNNN` (shared/order-number.ts).
+  orderDate: date('order_date', { mode: 'string' }).notNull(),
+  dailyNumber: integer('daily_number').notNull(),
+  orderNumber: text('order_number').notNull(),
   guestTokenHash: text('guest_token_hash').notNull(),
   guestTokenEncrypted: text('guest_token_encrypted').notNull(),
   fulfillmentType: fulfillmentType('fulfillment_type').notNull(),
@@ -24,6 +29,12 @@ export const orders = pgTable('orders', {
   tableLabel: text('table_label'),
   customerName: text('customer_name'),
   customerPhone: text('customer_phone'),
+  // Tên khách đã chuẩn hóa để tìm kiếm không phân biệt dấu/hoa thường (`customerNameSearch`).
+  customerNameSearch: text('customer_name_search'),
+  // Null khi đơn không có SĐT (thường là đơn tại bàn).
+  customerId: uuid('customer_id'),
+  // Lần gần nhất nhân viên bấm "Gọi lại số"; màn gọi số đọc qua polling.
+  lastCalledAt: timestamp('last_called_at', { withTimezone: true }),
   deliveryZoneId: uuid('delivery_zone_id'),
   deliveryZoneName: text('delivery_zone_name'),
   deliveryWardCode: text('delivery_ward_code'),
@@ -44,11 +55,34 @@ export const orders = pgTable('orders', {
   unique('orders_store_idem_uq').on(t.storeId, t.idempotencyKey),
   unique('orders_store_public_code_uq').on(t.storeId, t.publicCode),
   unique('orders_store_id_id_uq').on(t.storeId, t.id),
+  unique('orders_store_order_number_uq').on(t.storeId, t.orderNumber),
+  unique('orders_store_daily_uq').on(t.storeId, t.orderDate, t.dailyNumber),
   foreignKey({ name: 'orders_store_fk', columns: [t.orgId, t.storeId], foreignColumns: [stores.orgId, stores.id] }).onDelete('cascade'),
   foreignKey({ name: 'orders_table_fk', columns: [t.storeId, t.tableId], foreignColumns: [storeTables.storeId, storeTables.id] }),
+  // Không có ON DELETE: với khóa ghép, SET NULL sẽ xóa luôn org_id. Xóa khách sẽ làm qua service ẩn danh hóa.
+  foreignKey({ name: 'orders_customer_fk', columns: [t.orgId, t.customerId], foreignColumns: [customers.orgId, customers.id] }),
   foreignKey({ name: 'orders_zone_fk', columns: [t.storeId, t.deliveryZoneId], foreignColumns: [deliveryZones.storeId, deliveryZones.id] }),
+  check('orders_daily_number_check', sql`${t.dailyNumber} >= 1`),
+  check('orders_order_number_format_check', sql`${t.orderNumber} ~ '^[0-9]{6}-[0-9]{4,}$'`),
   check('orders_money_check', sql`${t.subtotalVnd} >= 0 and ${t.deliveryFeeVnd} >= 0 and ${t.totalVnd} = ${t.subtotalVnd} + ${t.deliveryFeeVnd}`),
   index('orders_board_idx').on(t.storeId, t.status, t.createdAt.desc()),
+  index('orders_customer_idx').on(t.storeId, t.customerId, t.createdAt.desc()),
+  index('orders_phone_idx').on(t.storeId, t.customerPhone),
+])
+
+/**
+ * Bộ đếm số thứ tự theo (cửa hàng, ngày Việt Nam). Chỉ tăng trong transaction tạo đơn (services/ordering/daily-number.ts):
+ * dòng đếm bị khóa đến lúc commit nên không trùng số, và transaction lỗi thì số được hoàn lại.
+ */
+export const storeDailyCounters = pgTable('store_daily_counters', {
+  orgId: uuid('org_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  orderDate: date('order_date', { mode: 'string' }).notNull(),
+  lastNumber: integer('last_number').notNull(),
+}, t => [
+  primaryKey({ name: 'store_daily_counters_pk', columns: [t.storeId, t.orderDate] }),
+  foreignKey({ name: 'store_daily_counters_store_fk', columns: [t.orgId, t.storeId], foreignColumns: [stores.orgId, stores.id] }).onDelete('cascade'),
+  check('store_daily_counters_last_number_check', sql`${t.lastNumber} >= 1`),
 ])
 
 export const orderItems = pgTable('order_items', {

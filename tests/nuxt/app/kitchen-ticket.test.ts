@@ -7,7 +7,7 @@ import KitchenTicket from '~/components/app/KitchenTicket.vue'
 const NOW = Date.parse('2026-12-11T10:00:00Z')
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
 const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
-  id: 'o1', publicCode: 'K7M2PQ', status: 'NEW', fulfillmentType: 'DINE_IN', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
+  id: 'o1', publicCode: 'K7M2PQ', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', fulfillmentType: 'DINE_IN', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
   tableName: 'Bàn 05', customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: 'Khách dị ứng đậu phộng',
   totalVnd: 90_000, createdAt: ago(2),
   items: [

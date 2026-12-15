@@ -20,6 +20,10 @@ export interface OrderFlag {
 export interface BoardOrder {
   id: string
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN`, duy nhất theo cửa hàng: khóa tra cứu lịch sử. */
+  orderNumber: string
+  /** Số thứ tự trong ngày; số gọi hiển thị là `shortOrderNumber(dailyNumber)`, ví dụ `0042`. */
+  dailyNumber: number
   status: OrderStatus
   fulfillmentType: FulfillmentType
   paymentMethod: PaymentMethod

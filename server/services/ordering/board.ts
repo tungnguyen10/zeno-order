@@ -54,6 +54,8 @@ function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
   return {
     id: row.id,
     publicCode: row.publicCode,
+    orderNumber: row.orderNumber,
+    dailyNumber: row.dailyNumber,
     status: row.status,
     fulfillmentType: row.fulfillmentType,
     paymentMethod: row.paymentMethod,

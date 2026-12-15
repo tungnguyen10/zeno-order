@@ -10,7 +10,7 @@ mockNuxtImport('useApi', () => () => (...args: [string, never]) => server.curren
 mockNuxtImport('useToast', () => () => ({ add: vi.fn() }))
 
 const order = (id: string, status: BoardOrder['status'], minutesAgo: number): BoardOrder => ({
-  id, publicCode: id.toUpperCase(), status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
+  id, publicCode: id.toUpperCase(), orderNumber: '261214-0042', dailyNumber: 42, status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
   tableName: null, customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10_000,
   createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), items: [],
 })

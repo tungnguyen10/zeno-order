@@ -21,6 +21,8 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
       id: orders.id,
       storeId: orders.storeId,
       publicCode: orders.publicCode,
+      orderNumber: orders.orderNumber,
+      dailyNumber: orders.dailyNumber,
       status: orders.status,
       paymentStatus: orders.paymentStatus,
       paymentMethod: orders.paymentMethod,
@@ -59,6 +61,8 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
   // Deliberately omitted: order id, org/store ids, full phone, address, order-level note.
   return {
     publicCode: order.publicCode,
+    orderNumber: order.orderNumber,
+    dailyNumber: order.dailyNumber,
     status: order.status,
     paymentStatus: order.paymentStatus,
     paymentMethod: order.paymentMethod,

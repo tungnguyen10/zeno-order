@@ -34,7 +34,7 @@ registerEndpoint('/api/public/orders/test-token/cancel', {
 const global = { stubs: { ZSheet: { props: ['open', 'title', 'description'], template: '<div v-if="open" role="dialog" :aria-label="title"><p>{{ description }}</p><slot /><slot name="footer" /></div>' } } }
 
 const view = (over: Partial<PublicOrderView> = {}): PublicOrderView => ({
-  publicCode: 'ABC123', status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 1',
+  publicCode: 'ABC123', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 1',
   deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000,
   createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: true, ...over,
 })
