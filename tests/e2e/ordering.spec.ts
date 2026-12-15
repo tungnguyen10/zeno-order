@@ -91,7 +91,7 @@ test('delivery: zone, address, fee in the total, address never shown back to the
   await page.getByTestId('cart-bar').click()
   await page.getByRole('radio', { name: 'Giao hàng' }).click()
   await fillPickup(page)
-  await page.getByRole('combobox', { name: 'Khu vực giao' }).click()
+  await page.getByRole('button', { name: 'Khu vực giao' }).click()
   await page.getByRole('option', { name: /Quận 1/ }).click()
   await page.getByLabel('Địa chỉ chi tiết').fill('12 Lê Lợi, Quận 1')
   await expect(page.getByTestId('checkout-total')).toHaveText('85.000đ')

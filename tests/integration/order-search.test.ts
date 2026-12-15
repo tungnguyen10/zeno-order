@@ -200,6 +200,23 @@ describe('A7 — customer card in order details', () => {
     expect(Date.parse(detail.customer!.firstOrderAt!)).toBeLessThanOrEqual(Date.parse(detail.customer!.lastOrderAt!))
   })
 
+  it('2.3 — a guest "Sửa đơn" then re-order keeps one customer; the card counts only the live order', async () => {
+    await openStore(tenant.store.id)
+    const menu = await seedMenu(tenant.store)
+    const body = () => pickupBody(menu, { customer: { name: 'Hùng', phone: '0912345678' } })
+    const first = await place(body())
+    await cancelOrderByGuest(getDb(), first.guestToken, { expectedStatus: 'NEW', intent: 'EDIT' })
+    const second = await place(body())
+
+    const [old, fresh] = await Promise.all([idOf(first.publicCode), idOf(second.publicCode)])
+    const [oldRow] = await getDb().select().from(orders).where(eq(orders.id, old))
+    const [freshRow] = await getDb().select().from(orders).where(eq(orders.id, fresh))
+    expect(freshRow!.customerId).toBe(oldRow!.customerId)
+    expect(oldRow!.status).toBe('CANCELLED')
+    expect((await getOrderDetail(getDb(), ctxOf(), old)).order.cancelledBy).toBe('GUEST_EDIT')
+    expect((await getOrderDetail(getDb(), ctxOf(), fresh)).customer).toMatchObject({ id: oldRow!.customerId, orderCount: 1, completedCount: 0 })
+  })
+
   it('is null for an order without a phone', async () => {
     const order = await createOrderRow(tenant.store, { customerPhone: null })
     expect((await getOrderDetail(getDb(), ctxOf(), order.id)).customer).toBeNull()

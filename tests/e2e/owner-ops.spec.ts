@@ -87,7 +87,7 @@ test('owner and staff serve a COD order end to end', async ({ browser }, testInf
   const conflict = staff.waitForResponse(res => res.url().includes('/status') && res.status() === 409)
   await card(staff, orderB.publicCode).getByRole('button', { name: 'Bắt đầu làm' }).click()
   await conflict
-  await expect(staff.getByText('Đơn vừa được người khác cập nhật')).toBeVisible()
+  await expect(staff.getByText('Đơn vừa được người khác cập nhật', { exact: true })).toBeVisible()
   await expect(staff.getByText('Không cập nhật được, đang thử lại…')).toBeVisible() // poll lỗi: giữ danh sách cũ + cảnh báo
   await staff.unroute(boardPoll)
   await expect(card(staff, orderB.publicCode)).toHaveCount(0, { timeout: 15_000 })

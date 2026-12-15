@@ -126,7 +126,7 @@ test('tells the guest when the order is ready: banner, vibration and a new tab t
   await expect(banner).toContainText('Món của bạn đã xong!')
   await expect(banner).toContainText('Mời bạn ra quầy nhận món')
   await expect(banner).toContainText(`Số của bạn: ${callNumber(created)}`)
-  await expect(page).toHaveTitle(/🔔 Món đã xong/)
+  await expect(page).toHaveTitle(new RegExp(`🔔 ${callNumber(created)} đã xong`))
   expect(await vibrations()).toEqual([[200, 100, 200]])
   await expectNoHorizontalOverflow(page)
 

@@ -84,7 +84,7 @@ test('owner resolves unmatched money and a refund from the reconciliation screen
   await expect(page).toHaveURL(/\/app\/reconciliation$/)
   await expectNoHorizontalOverflow(page)
 
-  const assign = page.getByRole('button', { name: `Gán vào đơn #${awaiting.order.publicCode}` })
+  const assign = page.getByRole('button', { name: `Gán vào đơn ${awaiting.order.orderNumber}` })
   await expect(assign).toBeVisible()
   expect((await assign.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await assign.dblclick()
