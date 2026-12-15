@@ -60,6 +60,9 @@ const EMPTY: Record<string, string> = {
         <ZButton variant="secondary" icon="i-lucide-chef-hat" to="/app/kitchen">
           Màn hình bếp
         </ZButton>
+        <ZButton variant="secondary" icon="i-lucide-megaphone" to="/app/call">
+          Màn hình gọi số
+        </ZButton>
         <AppPushToggle />
         <AppPrinterControl />
         <ZButton
@@ -136,9 +139,11 @@ const EMPTY: Record<string, string> = {
               :order="order"
               :now="now"
               :busy="busyIds.has(order.id)"
+            :call-locked="board.callLocked.value.has(order.id)"
               @advance="(status, collectCash) => board.advance(order, status, { collectCash })"
               @mark-paid="board.markPaid(order)"
               @open="detailId = order.id"
+            @call="board.call(order)"
             />
           </li>
         </ul>

@@ -7,8 +7,8 @@ import { PAYMENT_STATUS_LABELS, canCompleteWithCash, canMarkCashPaid, primaryAct
 import { shortOrderNumber } from '#shared/order-number'
 import type { BoardOrder } from '#shared/types/orders'
 
-const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number }>()
-const emit = defineEmits<{ advance: [status: OrderStatus, collectCash?: boolean], markPaid: [], open: [] }>()
+const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, callLocked?: boolean }>()
+const emit = defineEmits<{ advance: [status: OrderStatus, collectCash?: boolean], markPaid: [], open: [], call: [] }>()
 
 const MAX_LINES = 3
 const action = computed(() => primaryAction(props.order))
@@ -16,6 +16,8 @@ const action = computed(() => primaryAction(props.order))
 const collectAndComplete = computed(() => canCompleteWithCash(props.order))
 const canPay = computed(() => canMarkCashPaid(props.order) && !collectAndComplete.value)
 const where = computed(() => orderPlaceLabel(props.order))
+// Đơn mang đi đã xong: gọi lại số trên màn gọi số (thiết bị quay ra phía khách không có nút bấm).
+const canCall = computed(() => props.order.fulfillmentType === 'PICKUP' && props.order.status === 'READY')
 const lines = computed(() => props.order.items.slice(0, MAX_LINES))
 const hidden = computed(() => Math.max(0, props.order.items.length - MAX_LINES))
 const contact = computed(() => [props.order.customerName, props.order.customerPhone].filter(Boolean).join(' · '))
@@ -61,7 +63,7 @@ const label = computed(() => (closed.value ? props.order.orderNumber : shortOrde
           <span class="block text-right font-mono text-lg font-semibold text-default">{{ formatVnd(order.totalVnd) }}</span>
         </button>
 
-        <div v-if="action || canPay" class="flex flex-col gap-2">
+        <div v-if="action || canPay || canCall" class="flex flex-col gap-2">
           <template v-if="action && collectAndComplete">
             <ZButton
               size="lg"
@@ -103,6 +105,17 @@ const label = computed(() => (closed.value ? props.order.orderNumber : shortOrde
             @click="emit('markPaid')"
           >
             Đã thu tiền mặt
+          </ZButton>
+          <ZButton
+            v-if="canCall"
+            variant="secondary"
+            size="lg"
+            block
+            icon="i-lucide-megaphone"
+            :disabled="busy || callLocked"
+            @click="emit('call')"
+          >
+            Gọi lại số {{ label }}
           </ZButton>
         </div>
       </div>

@@ -741,6 +741,54 @@ describe('GET /api/stores/:storeId/orders/search', () => {
   })
 })
 
+describe('GET /api/stores/:storeId/call-board', () => {
+  it('without token → 401', async () => {
+    expect(await call('GET', `/api/stores/${ids.storeA1}/call-board`, null)).toMatchObject({ status: 401, body: { code: 'UNAUTHENTICATED' } })
+  })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const res = await call('GET', `/api/stores/${ids.storeA1}/call-board`, tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) {
+      expect(res.body).toMatchObject({ preparing: expect.any(Array), ready: expect.any(Array), serverTime: expect.any(String) })
+      expect(JSON.stringify(res.body)).not.toMatch(/customer|phone|address|guestToken/i)
+    }
+    else {
+      expect(res.body).toMatchObject({ code: errorCodes[status] })
+    }
+  })
+
+  it('only lists numbers of the store in the path', async () => {
+    const readyB = await createOrderRow({ id: ids.storeB, orgId: ops.orgB }, { status: 'READY', fulfillmentType: 'PICKUP' })
+    const res = await call('GET', `/api/stores/${ids.storeA1}/call-board`, tokens.ownerA)
+    expect(JSON.stringify(res.body)).not.toContain(readyB.id)
+  })
+})
+
+describe('POST /api/stores/:storeId/orders/:orderId/call', () => {
+  const readyPickup = () => freshOrder({ status: 'READY', fulfillmentType: 'PICKUP' })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const order = await readyPickup()
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${order.id}/call`, tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) expect(res.body).toMatchObject({ id: order.id, lastCalledAt: expect.any(String) })
+    else expect(res.body).toMatchObject({ code: errorCodes[status] })
+  })
+
+  it('another store\'s order via my store path is 404 and is not called', async () => {
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${ops.orderB}/call`, tokens.ownerA)
+    expect(res).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
+    const [row] = await getDb().select({ at: orders.lastCalledAt }).from(orders).where(eq(orders.id, ops.orderB))
+    expect(row!.at).toBeNull()
+  })
+
+  it('refuses an order that is not ready with 409', async () => {
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${ops.orderA1}/call`, tokens.ownerA)
+    expect(res).toMatchObject({ status: 409, body: { code: 'STATUS_CONFLICT' } })
+  })
+})
+
 describe('GET /api/stores/:storeId/orders/:orderId', () => {
   it.each(staffSees)('%s → %i', async (actor, status) => {
     const res = await call('GET', `/api/stores/${ids.storeA1}/orders/${ops.orderA1}`, tokens[actor])

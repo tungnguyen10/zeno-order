@@ -112,3 +112,20 @@ export interface OrderActionResult {
   paymentStatus: PaymentStatus
 }
 
+/** Một số trên màn gọi số: KHÔNG có tên, SĐT hay địa chỉ (màn hình quay ra phía khách). */
+export interface CallItem {
+  id: string
+  dailyNumber: number
+  /** Lúc bếp bấm "Đã xong" (sự kiện sang READY gần nhất); null khi chưa xong. */
+  readyAt: string | null
+  /** Lần gần nhất nhân viên bấm "Gọi lại số"; null nếu chưa gọi lại. */
+  lastCalledAt: string | null
+}
+
+export interface CallBoardResponse {
+  preparing: CallItem[]
+  /** Mới xong trước. */
+  ready: CallItem[]
+  serverTime: string
+}
+

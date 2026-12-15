@@ -54,6 +54,7 @@ export function describeEvent(event: OrderEventView): string {
   }
   if (event.eventType === 'PAYMENT_RECORDED') return 'Đã thu tiền mặt'
   if (event.eventType === 'CREATED') return 'Khách đặt đơn'
+  if (event.eventType === 'CALLED') return 'Gọi lại số'
   if (PAYMENT_EVENT_LABELS[event.eventType]) return PAYMENT_EVENT_LABELS[event.eventType]!
   return event.toState ? STATUS_LABELS[event.toState] : event.eventType
 }

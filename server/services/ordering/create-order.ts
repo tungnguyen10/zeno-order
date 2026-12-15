@@ -85,6 +85,7 @@ export async function createOrder(
     if (!result.replayed && result.response.status === 'NEW') {
       await notifyNewOrder(db, { orgId: store.orgId, storeId: store.id }, {
         publicCode: result.response.publicCode,
+        dailyNumber: result.response.dailyNumber,
         fulfillmentType: input.fulfillmentType,
         totalVnd: result.response.totalVnd,
       })

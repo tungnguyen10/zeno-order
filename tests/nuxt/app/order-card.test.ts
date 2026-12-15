@@ -132,4 +132,18 @@ describe('AppOrderCard', () => {
     expect(screen.getByTestId('order-number').textContent).toBe('10000')
     expect(screen.queryByTestId('cancelled-badge')).toBeNull()
   })
+
+  it('offers "Gọi lại số" only on a ready pickup order, and locks it while cooling down', async () => {
+    const { emitted, rerender } = await renderSuspended(AppOrderCard, { props: { order: order({ status: 'READY' }), now: Date.now() } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Gọi lại số 0042' }))
+    expect(emitted().call).toHaveLength(1)
+    await rerender({ order: order({ status: 'READY' }), now: Date.now(), callLocked: true })
+    expect((screen.getByRole('button', { name: 'Gọi lại số 0042' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('has no "Gọi lại số" for dine-in or orders not ready yet', async () => {
+    await renderSuspended(AppOrderCard, { props: { order: order({ status: 'READY', fulfillmentType: 'DINE_IN', tableName: 'Bàn 1' }), now: Date.now() } })
+    expect(screen.queryByRole('button', { name: /Gọi lại số/ })).toBeNull()
+  })
 })
+

@@ -35,6 +35,9 @@ const availabilityOpen = ref(false)
   <div class="@container flex flex-col gap-4">
     <AppPageHeader title="Bếp" description="Món cần làm, đơn chờ lâu nhất ở trên cùng.">
       <template #actions>
+        <ZButton variant="secondary" icon="i-lucide-megaphone" to="/app/call">
+          Màn hình gọi số
+        </ZButton>
         <ZButton variant="secondary" icon="i-lucide-ban" @click="availabilityOpen = true">
           Hết món
         </ZButton>

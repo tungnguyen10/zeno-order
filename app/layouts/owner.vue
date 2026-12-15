@@ -2,6 +2,7 @@
 const allNavItems: { label: string, to: string, icon: string, ownerOnly?: boolean }[] = [
   { label: 'Đơn hàng', to: '/app/orders', icon: 'i-lucide-receipt' },
   { label: 'Bếp', to: '/app/kitchen', icon: 'i-lucide-chef-hat' },
+  { label: 'Gọi số', to: '/app/call', icon: 'i-lucide-megaphone' },
   { label: 'Thực đơn', to: '/app/menu', icon: 'i-lucide-utensils-crossed' },
   { label: 'Báo cáo', to: '/app/reports', icon: 'i-lucide-chart-column' },
   { label: 'Nhân viên', to: '/app/team', icon: 'i-lucide-users', ownerOnly: true },
@@ -14,8 +15,8 @@ const { active: focus } = useFocusMode()
 const route = useRoute()
 const wide = computed(() => route.meta.wide === true)
 const navItems = computed(() => allNavItems.filter(item => !item.ownerOnly || activeStore.value?.role === 'OWNER'))
-// Thanh dưới tối đa 5 mục: "Bếp" chỉ ở thanh bên và có nút vào từ trang Đơn hàng.
-const bottomNavItems = computed(() => navItems.value.filter(item => item.to !== '/app/team' && item.to !== '/app/kitchen'))
+// Thanh dưới tối đa 5 mục: "Bếp" và "Gọi số" chỉ ở thanh bên và có nút vào từ trang Đơn hàng.
+const bottomNavItems = computed(() => navItems.value.filter(item => !['/app/team', '/app/kitchen', '/app/call'].includes(item.to)))
 const { count: reconciliationCount, refresh: refreshBadge } = useReconciliationBadge()
 let badgeTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {

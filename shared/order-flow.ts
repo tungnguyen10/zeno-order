@@ -44,7 +44,7 @@ export const FULFILLMENT_LABELS: Record<FulfillmentType, string> = {
   DELIVERY: 'Giao hàng',
 }
 
-export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED'
+export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED' | 'CALLED'
 
 export const GUEST_CANCEL_INTENTS = ['CANCEL', 'EDIT'] as const
 export type GuestCancelIntent = (typeof GUEST_CANCEL_INTENTS)[number]

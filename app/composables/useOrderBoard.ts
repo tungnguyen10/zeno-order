@@ -1,11 +1,14 @@
 import type { OrderStatus } from '#shared/enums'
 import type { BoardTab } from '#shared/order-flow'
+import { shortOrderNumber } from '#shared/order-number'
 import type { BoardOrder, BoardResponse, GuestCancelNotice } from '#shared/types/orders'
 import { applyStatus, emptyCounts, mergePage, shiftCounts, type TabCounts } from '~/utils/order-board'
 import { orderActionToast } from '~/utils/order-view'
 
 const PAGE = 30
 const MAX_REFRESH = 100
+const CALL_COOLDOWN_MS = 5000
+const CALL_RATE_LIMITED_LOCK_MS = 60_000
 
 export function useOrderBoard(storeId: Ref<string | null>) {
   const api = useApi()
@@ -207,8 +210,41 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     )
   }
 
+  /** Đơn vừa được "Gọi lại số": khóa nút vài giây để không bấm dồn (server cũng giới hạn theo đơn). */
+  const callLocked = ref<Set<string>>(new Set())
+  function lockCall(id: string, ms: number) {
+    callLocked.value = new Set([...callLocked.value, id])
+    setTimeout(() => {
+      const next = new Set(callLocked.value)
+      next.delete(id)
+      callLocked.value = next
+    }, ms)
+  }
+
+  /** "Gọi lại số" cho đơn mang đi đã xong: màn gọi số (thiết bị khác) kêu ở lượt polling kế tiếp. */
+  async function call(order: BoardOrder) {
+    if (!storeId.value || callLocked.value.has(order.id)) return
+    lockCall(order.id, CALL_COOLDOWN_MS)
+    const number = shortOrderNumber(order.dailyNumber)
+    try {
+      await api<unknown>(`${base()}/${order.id}/call`, { method: 'POST' })
+      toast.add({ color: 'success', icon: 'i-lucide-megaphone', title: `Đã gọi ${number}` })
+    }
+    catch (err) {
+      const error = extractApiError(err)
+      if (error.code === 'RATE_LIMITED') {
+        lockCall(order.id, CALL_RATE_LIMITED_LOCK_MS)
+        toast.add({ color: 'warning', title: `Đã gọi ${number} nhiều lần`, description: 'Đợi ít phút rồi gọi lại.' })
+      }
+      else {
+        toast.add(orderActionToast(err))
+        await refresh(true)
+      }
+    }
+  }
+
   return {
-    tab, orders, counts, newOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds,
-    reload, refresh, loadMore, advance, markPaid,
+    tab, orders, counts, newOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, callLocked,
+    reload, refresh, loadMore, advance, markPaid, call,
   }
 }
