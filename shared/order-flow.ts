@@ -44,7 +44,14 @@ export const FULFILLMENT_LABELS: Record<FulfillmentType, string> = {
   DELIVERY: 'Giao hàng',
 }
 
-export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED' | 'CALLED'
+/** `ITEM_DONE`/`ITEM_UNDONE`: bếp tick/bỏ tick một ly (`metadata: { cupNo, itemId }`), không đổi trạng thái đơn. */
+export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED' | 'CALLED' | 'ITEM_DONE' | 'ITEM_UNDONE'
+
+/** Trạng thái coi như mọi ly đã xong dù không có dòng `order_cup_progress` (bấm "Đã xong" cả đơn, hoặc đơn cũ). */
+export const ALL_CUPS_DONE_STATUSES: readonly OrderStatus[] = ['READY', 'DELIVERING', 'COMPLETED']
+
+/** Trạng thái bếp còn tick/bỏ tick từng ly được. */
+export const CUP_TICK_STATUSES: readonly OrderStatus[] = ['NEW', 'PREPARING']
 
 export const GUEST_CANCEL_INTENTS = ['CANCEL', 'EDIT'] as const
 export type GuestCancelIntent = (typeof GUEST_CANCEL_INTENTS)[number]

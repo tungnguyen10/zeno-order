@@ -2,9 +2,10 @@ import { renderSuspended } from '@nuxt/test-utils/runtime'
 import { fireEvent, screen } from '@testing-library/vue'
 import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '#shared/types/orders'
+import { withCups } from '../../support/board-fixtures'
 import AppOrderCard from '~/components/app/OrderCard.vue'
 
-const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
+const order = (over: Partial<BoardOrder> = {}): BoardOrder => withCups({
   id: 'o1', publicCode: 'K7M2PQ', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
   latePayment: false, tableName: null, customerName: 'Lan', customerPhone: '0901234567', address: null, deliveryZoneName: null, deliveryWardName: null, notes: 'Ít đá',
   totalVnd: 50_000, createdAt: new Date().toISOString(),

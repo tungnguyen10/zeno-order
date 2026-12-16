@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { OrderStatus } from '#shared/enums'
-import { cancelledByFromEvent, TAB_STATUSES, type BoardTab, type CancelledBy } from '#shared/order-flow'
+import { ALL_CUPS_DONE_STATUSES, cancelledByFromEvent, TAB_STATUSES, type BoardTab, type CancelledBy } from '#shared/order-flow'
 import { escapeLike, formatOrderNumber, parseOrderQuery } from '#shared/order-number'
 import { optionLabels } from '#shared/order-snapshot'
 import type { BoardOrder, BoardOrderItem, BoardResponse, CustomerSummary, OrderDetailResponse, OrderSearchResponse } from '#shared/types/orders'
@@ -9,7 +9,9 @@ import type { DbOrTx } from '../../db/client'
 import { buildOrderFlags, FLAGGED_STATUSES } from '#shared/order-flags'
 import { toVnDate, vnDayRange } from '#shared/vn-date'
 import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findCustomerSummary, findPayment, listEvents, listItems, listLatestCancelEvents, listOrders, listRecentGuestCancels, listStatusIds, searchOrders, type OrderCursor, type OrderRow, type OrderScope, type OrderSearchFilter } from '../../repositories/orders'
+import { listCupProgress } from '../../repositories/cup-progress'
 import { AppError } from '../../utils/errors'
+import { attachCups } from './cups'
 
 const PAGE_SIZE = 30
 const SEARCH_LIMIT = 30
@@ -40,9 +42,12 @@ export function decodeCursor(raw: string): OrderCursor {
 
 type ItemRow = Awaited<ReturnType<typeof listItems>>[number]
 
-function toItem(row: ItemRow): BoardOrderItem {
+type BaseItem = Omit<BoardOrderItem, 'cups'>
+
+function toItem(row: ItemRow): BaseItem {
   return {
     id: row.id,
+    position: row.position,
     name: row.nameSnapshot,
     qty: row.qty,
     options: optionLabels(row.optionsSnapshotJson),
@@ -52,7 +57,8 @@ function toItem(row: ItemRow): BoardOrderItem {
   }
 }
 
-function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
+function toBoardOrder(row: OrderRow, baseItems: BaseItem[], doneCupNos: ReadonlySet<number>): BoardOrder {
+  const { items, cupsDone, cupsTotal } = attachCups(row.status, baseItems, doneCupNos)
   return {
     id: row.id,
     publicCode: row.publicCode,
@@ -73,11 +79,13 @@ function toBoardOrder(row: OrderRow, items: BoardOrderItem[]): BoardOrder {
     totalVnd: row.totalVnd,
     createdAt: row.createdAt.toISOString(),
     items,
+    cupsDone,
+    cupsTotal,
   }
 }
 
-function groupItems(rows: ItemRow[]): Map<string, BoardOrderItem[]> {
-  const grouped = new Map<string, BoardOrderItem[]>()
+function groupItems(rows: ItemRow[]): Map<string, BaseItem[]> {
+  const grouped = new Map<string, BaseItem[]>()
   for (const row of rows) {
     const list = grouped.get(row.orderId) ?? []
     list.push(toItem(row))
@@ -94,7 +102,21 @@ async function cancelledByFor(db: DbOrTx, scope: OrderScope, rows: OrderRow[]): 
 }
 
 /** Cờ cảnh báo cho các đơn bếp còn phải làm: hai truy vấn gộp cho cả trang, không truy vấn theo từng đơn. */
-async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[], items: Map<string, BoardOrderItem[]>, now: Date) {
+/** Ly đã tick của các đơn còn tick được (NEW/PREPARING, và đơn đã hủy để thấy bếp làm tới đâu); đơn READY trở đi không cần đọc. */
+async function doneCupsFor(db: DbOrTx, scope: OrderScope, rows: OrderRow[]): Promise<Map<string, Set<number>>> {
+  const ids = rows.filter(row => !ALL_CUPS_DONE_STATUSES.includes(row.status)).map(row => row.id)
+  const grouped = new Map<string, Set<number>>()
+  for (const row of await listCupProgress(db, scope, ids)) {
+    const set = grouped.get(row.orderId) ?? new Set<number>()
+    set.add(row.cupNo)
+    grouped.set(row.orderId, set)
+  }
+  return grouped
+}
+
+const NONE: ReadonlySet<number> = new Set()
+
+async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[], items: Map<string, BaseItem[]>, now: Date) {
   const open = rows.filter(row => FLAGGED_STATUSES.includes(row.status))
   const tableIds = [...new Set(open.flatMap(row => (row.tableId ? [row.tableId] : [])))]
   const phones = [...new Set(open.flatMap(row => (row.customerPhone ? [row.customerPhone] : [])))]
@@ -138,11 +160,15 @@ export async function listBoard(
   const items = groupItems(await listItems(db, scope, page.map(row => row.order.id)))
   const last = page.at(-1)
   const pageRows = page.map(row => row.order)
-  const [flags, cancelledBy] = await Promise.all([flagsFor(db, scope, pageRows, items, now), cancelledByFor(db, scope, pageRows)])
+  const [flags, cancelledBy, doneCups] = await Promise.all([
+    flagsFor(db, scope, pageRows, items, now),
+    cancelledByFor(db, scope, pageRows),
+    doneCupsFor(db, scope, pageRows),
+  ])
 
   return {
     orders: page.map(row => ({
-      ...toBoardOrder(row.order, items.get(row.order.id) ?? []),
+      ...toBoardOrder(row.order, items.get(row.order.id) ?? [], doneCups.get(row.order.id) ?? NONE),
       flags: flags.get(row.order.id) ?? [],
       cancelledBy: cancelledBy.get(row.order.id) ?? null,
     })),
@@ -164,15 +190,16 @@ export async function getOrderDetail(db: DbOrTx, ctx: StoreContext, orderId: str
   const scope = { orgId: ctx.orgId, storeId: ctx.storeId }
   const found = await findBoardRow(db, scope, orderId)
   if (!found) throw new AppError('NOT_FOUND', 'Không tìm thấy')
-  const [itemRows, eventRows, payment, cancelledBy, customer] = await Promise.all([
+  const [itemRows, eventRows, payment, cancelledBy, customer, doneCups] = await Promise.all([
     listItems(db, scope, [orderId]),
     listEvents(db, scope, orderId),
     findPayment(db, scope, orderId),
     cancelledByFor(db, scope, [found]),
     found.customerId ? findCustomerSummary(db, scope, found.customerId) : null,
+    doneCupsFor(db, scope, [found]),
   ])
   return {
-    order: { ...toBoardOrder(found, itemRows.map(toItem)), cancelledBy: cancelledBy.get(found.id) ?? null },
+    order: { ...toBoardOrder(found, itemRows.map(toItem), doneCups.get(found.id) ?? NONE), cancelledBy: cancelledBy.get(found.id) ?? null },
     events: eventRows.map(event => ({
       id: event.id,
       eventType: event.eventType,
@@ -224,9 +251,13 @@ export async function searchStoreOrders(db: DbOrTx, ctx: StoreContext, q: string
   const filter = searchFilterFor(q, new Date())
   if (!filter) return { orders: [] }
   const rows = await searchOrders(db, scope, filter, SEARCH_LIMIT)
-  const [itemRows, cancelledBy] = await Promise.all([listItems(db, scope, rows.map(row => row.id)), cancelledByFor(db, scope, rows)])
+  const [itemRows, cancelledBy, doneCups] = await Promise.all([
+    listItems(db, scope, rows.map(row => row.id)),
+    cancelledByFor(db, scope, rows),
+    doneCupsFor(db, scope, rows),
+  ])
   const items = groupItems(itemRows)
   return {
-    orders: rows.map(row => ({ ...toBoardOrder(row, items.get(row.id) ?? []), cancelledBy: cancelledBy.get(row.id) ?? null })),
+    orders: rows.map(row => ({ ...toBoardOrder(row, items.get(row.id) ?? [], doneCups.get(row.id) ?? NONE), cancelledBy: cancelledBy.get(row.id) ?? null })),
   }
 }

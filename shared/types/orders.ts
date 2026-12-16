@@ -1,14 +1,24 @@
 import type { FulfillmentType, OrderStatus, PaymentMethod, PaymentStatus } from '../enums'
 import type { BoardTab, CancelledBy } from '../order-flow'
 
+/** Một ly của dòng món (Giai đoạn 2, F2): `cupNo` đánh trên cả đơn, mã ly là `cupCode(dailyNumber, cupNo)`. */
+export interface BoardCup {
+  cupNo: number
+  done: boolean
+}
+
 export interface BoardOrderItem {
   id: string
+  /** Thứ tự dòng món trong đơn; số ly đánh theo thứ tự này (`expandCups`). */
+  position: number
   name: string
   qty: number
   options: string[]
   note: string | null
   unitPriceVnd: number
   lineTotalVnd: number
+  /** `qty` ly của dòng này. Đơn đã READY trở đi: mọi ly `done`. */
+  cups: BoardCup[]
 }
 
 /** Cảnh báo ngắn cho nhân viên: bàn đặt dồn, SĐT hay hủy, đơn lớn. Để tùy chọn nên fixture cũ không phải sửa. */
@@ -39,6 +49,9 @@ export interface BoardOrder {
   totalVnd: number
   createdAt: string
   items: BoardOrderItem[]
+  /** Số ly đã xong / tổng số ly (tổng `qty`), cho dòng "3/5 ly xong". */
+  cupsDone: number
+  cupsTotal: number
   flags?: OrderFlag[]
   /** Ai đã hủy, chỉ có ở đơn CANCELLED trong tab "Khác", kết quả tìm kiếm và chi tiết đơn. Tùy chọn như `flags`. */
   cancelledBy?: CancelledBy | null
@@ -110,6 +123,14 @@ export interface OrderActionResult {
   id: string
   status: OrderStatus
   paymentStatus: PaymentStatus
+}
+
+/** Kết quả tick/bỏ tick một ly: trạng thái đơn sau khi tick (tick đầu → PREPARING, tick cuối → READY) và tiến độ. */
+export interface CupTickResult extends OrderActionResult {
+  cupNo: number
+  done: boolean
+  cupsDone: number
+  cupsTotal: number
 }
 
 /** Một số trên màn gọi số: KHÔNG có tên, SĐT hay địa chỉ (màn hình quay ra phía khách). */

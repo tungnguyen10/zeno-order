@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { customerNameSearch, escapeLike, formatOrderNumber, parseOrderQuery, shortOrderNumber } from '#shared/order-number'
+import { cupCode, customerNameSearch, escapeLike, expandCups, formatOrderNumber, fullCupCode, parseOrderQuery, shortOrderNumber } from '#shared/order-number'
 
 describe('shortOrderNumber', () => {
   it('pads to 4 digits and grows past 9999 instead of truncating', () => {
@@ -115,5 +115,33 @@ describe('parseOrderQuery', () => {
   it('requires at least 2 characters for a name search', () => {
     expect(parseOrderQuery('a')).toEqual({ kind: 'empty' })
     expect(parseOrderQuery('An')).toEqual({ kind: 'name', tokens: ['an'] })
+  })
+})
+
+describe('cup codes (F2)', () => {
+  const line = (id: string, qty: number, position: number) => ({ id, qty, position })
+
+  it('numbers cups across the order by line position, then quantity', () => {
+    // "2× Trà đào, 1× Bạc xỉu, 2× Trà vải", given out of order on purpose.
+    const cups = expandCups([line('vai', 2, 2), line('dao', 2, 0), line('bac-xiu', 1, 1)])
+    expect(cups).toEqual([
+      { cupNo: 1, itemId: 'dao', lineNo: 1 },
+      { cupNo: 2, itemId: 'dao', lineNo: 1 },
+      { cupNo: 3, itemId: 'bac-xiu', lineNo: 2 },
+      { cupNo: 4, itemId: 'vai', lineNo: 3 },
+      { cupNo: 5, itemId: 'vai', lineNo: 3 },
+    ])
+  })
+
+  it('breaks position ties by id, like listItems, and handles an empty order', () => {
+    expect(expandCups([line('b', 1, 0), line('a', 1, 0)]).map(c => c.itemId)).toEqual(['a', 'b'])
+    expect(expandCups([])).toEqual([])
+  })
+
+  it('formats the cup code with the call number and the full code with the order number', () => {
+    expect(cupCode(42, 3)).toBe('0042-3')
+    expect(cupCode(10_000, 12)).toBe('10000-12')
+    expect(fullCupCode('Q7-261216-0042', 3)).toBe('Q7-261216-0042-3')
+    expect(fullCupCode('261216-0042', 1)).toBe('261216-0042-1')
   })
 })

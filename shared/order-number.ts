@@ -26,6 +26,41 @@ export function formatOrderNumber(storeCode: string | null, orderDate: string, d
   return storeCode ? `${storeCode}-${number}` : number
 }
 
+/**
+ * Mã ly (Giai đoạn 2, phần F). Ly đánh số `1..N` trên cả đơn: đi theo dòng món (`position` tăng dần), trong mỗi dòng
+ * theo số lượng. Đơn "2× Trà đào, 1× Bạc xỉu, 2× Trà vải" → ly 1–2 Trà đào, ly 3 Bạc xỉu, ly 4–5 Trà vải.
+ * Không lưu cột mã: món trong đơn không đổi sau khi tạo ("Sửa đơn" là hủy và tạo đơn mới), nên số ly luôn ổn định.
+ */
+export interface CupSlot {
+  cupNo: number
+  itemId: string
+  /** Thứ tự dòng món, từ 1. */
+  lineNo: number
+}
+
+/** `0042-3`: số gọi kèm số ly, in to trên tem. */
+export function cupCode(dailyNumber: number, cupNo: number): string {
+  return `${shortOrderNumber(dailyNumber)}-${cupNo}`
+}
+
+/** `Q7-261216-0042-3`: số đơn đầy đủ kèm số ly, để tra cứu. */
+export function fullCupCode(orderNumber: string, cupNo: number): string {
+  return `${orderNumber}-${cupNo}`
+}
+
+/**
+ * Trải các dòng món thành từng ly. Tự sắp theo `position` (rồi `id`, như `listItems`) trước khi đánh số, không tin thứ
+ * tự đầu vào, để mã ly không sai nếu một truy vấn quên `ORDER BY`.
+ */
+export function expandCups(items: readonly { id: string, qty: number, position: number }[]): CupSlot[] {
+  const sorted = [...items].sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const cups: CupSlot[] = []
+  sorted.forEach((item, index) => {
+    for (let i = 0; i < item.qty; i++) cups.push({ cupNo: cups.length + 1, itemId: item.id, lineNo: index + 1 })
+  })
+  return cups
+}
+
 /** Tên khách đã chuẩn hóa để tìm kiếm (chữ thường, bỏ dấu, gộp khoảng trắng); `null` khi không có tên. */
 export function customerNameSearch(name: string | null | undefined): string | null {
   return normalizeSearch(name ?? '') || null

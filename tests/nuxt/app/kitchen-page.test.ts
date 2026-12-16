@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { BoardOrder } from '#shared/types/orders'
+import { withCups } from '../../support/board-fixtures'
 import KitchenPage from '~/pages/app/kitchen.vue'
 import { fakeBoardServer } from '../../support/kitchen-server'
 
@@ -18,7 +19,7 @@ mockNuxtImport('useActiveStore', () => () => ({ activeStore }))
 mockNuxtImport('useVisiblePolling', () => (task: () => unknown, opts: { intervalMs: number }) => { if (opts.intervalMs === 5000) mocks.tick = task })
 mockNuxtImport('useScreenWakeLock', () => () => undefined)
 
-const order = (id: string, status: BoardOrder['status'], minutesAgo: number, over: Partial<BoardOrder> = {}): BoardOrder => ({
+const order = (id: string, status: BoardOrder['status'], minutesAgo: number, over: Partial<BoardOrder> = {}): BoardOrder => withCups({
   id, publicCode: id.toUpperCase().padEnd(6, '0'), orderNumber: '261214-0042', dailyNumber: 42, status, fulfillmentType: 'DINE_IN', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
   tableName: 'Bàn 1', customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10_000,
   createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),

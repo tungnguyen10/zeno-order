@@ -316,6 +316,9 @@ export async function insertOrderEvent(
     fromState: event.fromState ?? null,
     toState: event.toState ?? null,
     ...(event.metadata ? { metadata: event.metadata } : {}),
+    // Giờ thực lúc ghi, không phải giờ bắt đầu transaction (`now()`): nhiều sự kiện trong cùng một transaction (tick ly
+    // cuối của đơn 1 ly ghi NEW → PREPARING rồi PREPARING → READY) vẫn giữ đúng thứ tự trên dòng thời gian.
+    createdAt: sql`clock_timestamp()`,
   })
 }
 

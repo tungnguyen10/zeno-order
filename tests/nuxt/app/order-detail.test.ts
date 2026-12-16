@@ -3,10 +3,11 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Detail from '~/components/app/OrderDetailSlideover.vue'
 import type { OrderDetailResponse } from '#shared/types/orders'
+import { withCups } from '../../support/board-fixtures'
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => api)
 function detail(id: string): OrderDetailResponse {
-  return { order: { id, publicCode: id, orderNumber: id, dailyNumber: 42, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: '0912345678', address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] }, events: [], payment: null, customer: null }
+  return { order: withCups({ id, publicCode: id, orderNumber: id, dailyNumber: 42, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false, tableName: null, customerName: null, customerPhone: '0912345678', address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10000, createdAt: new Date().toISOString(), items: [] }), events: [], payment: null, customer: null }
 }
 beforeEach(() => api.mockReset())
 describe('order details', () => {

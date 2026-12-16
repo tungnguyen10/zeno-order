@@ -2,6 +2,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { BoardOrder } from '#shared/types/orders'
+import { withCups } from '../../support/board-fixtures'
 import { useKitchenQueue } from '~/composables/useKitchenQueue'
 import { fakeBoardServer } from '../../support/kitchen-server'
 
@@ -9,7 +10,7 @@ const { server } = vi.hoisted(() => ({ server: { current: null as null | ReturnT
 mockNuxtImport('useApi', () => () => (...args: [string, never]) => server.current!.api(...args))
 mockNuxtImport('useToast', () => () => ({ add: vi.fn() }))
 
-const order = (id: string, status: BoardOrder['status'], minutesAgo: number): BoardOrder => ({
+const order = (id: string, status: BoardOrder['status'], minutesAgo: number): BoardOrder => withCups({
   id, publicCode: id.toUpperCase(), orderNumber: '261214-0042', dailyNumber: 42, status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
   tableName: null, customerName: null, customerPhone: null, address: null, deliveryZoneName: null, deliveryWardName: null, notes: null, totalVnd: 10_000,
   createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), items: [],

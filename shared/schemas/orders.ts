@@ -36,6 +36,10 @@ export const statusChangeSchema = z.object({
   })
 export type StatusChangeInput = z.output<typeof statusChangeSchema>
 
+/** Tick (`done: true`) hoặc bỏ tick một ly ở bếp (Giai đoạn 2, F3). */
+export const cupTickSchema = z.object({ done: z.boolean() })
+export type CupTickBody = z.output<typeof cupTickSchema>
+
 export const cancelOrderSchema = z.object({
   expectedStatus: orderStatus,
   reason: z.string().trim().min(2, 'Nhập lý do hủy').max(200, 'Lý do tối đa 200 ký tự'),
