@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { FULFILLMENT_TYPES, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../../../shared/enums'
 import type { OrderItemOptionSnapshot } from '../../../shared/types/order'
 import { deliveryZones, products, storeTables } from './catalog'
@@ -18,7 +18,8 @@ export const orders = pgTable('orders', {
   orgId: uuid('org_id').notNull(),
   storeId: uuid('store_id').notNull(),
   publicCode: text('public_code').notNull(),
-  // Ngày đặt theo giờ Việt Nam, số thứ tự trong ngày của cửa hàng, và số đầy đủ `YYMMDD-NNNN` (shared/order-number.ts).
+  // Ngày đặt theo giờ Việt Nam, số thứ tự trong ngày của cửa hàng, và số đầy đủ (shared/order-number.ts):
+  // `{MÃ_CỬA_HÀNG}-YYMMDD-NNNN` khi cửa hàng có mã, `YYMMDD-NNNN` khi chưa có. Số đã cấp không bao giờ được ghi lại.
   orderDate: date('order_date', { mode: 'string' }).notNull(),
   dailyNumber: integer('daily_number').notNull(),
   orderNumber: text('order_number').notNull(),
@@ -63,7 +64,9 @@ export const orders = pgTable('orders', {
   foreignKey({ name: 'orders_customer_fk', columns: [t.orgId, t.customerId], foreignColumns: [customers.orgId, customers.id] }),
   foreignKey({ name: 'orders_zone_fk', columns: [t.storeId, t.deliveryZoneId], foreignColumns: [deliveryZones.storeId, deliveryZones.id] }),
   check('orders_daily_number_check', sql`${t.dailyNumber} >= 1`),
-  check('orders_order_number_format_check', sql`${t.orderNumber} ~ '^[0-9]{6}-[0-9]{4,}$'`),
+  check('orders_order_number_format_check', sql`${t.orderNumber} ~ '^([A-Z][A-Z0-9]{1,5}-)?[0-9]{6}-[0-9]{4,}$'`),
+  // Số có mã cửa hàng là duy nhất trong cả tổ chức. Số không mã của hai cửa hàng có thể trùng nhau nên nằm ngoài index.
+  uniqueIndex('orders_org_order_number_uq').on(t.orgId, t.orderNumber).where(sql`${t.orderNumber} ~ '^[A-Z]'`),
   check('orders_money_check', sql`${t.subtotalVnd} >= 0 and ${t.deliveryFeeVnd} >= 0 and ${t.totalVnd} = ${t.subtotalVnd} + ${t.deliveryFeeVnd}`),
   index('orders_board_idx').on(t.storeId, t.status, t.createdAt.desc()),
   index('orders_customer_idx').on(t.storeId, t.customerId, t.createdAt.desc()),
@@ -105,9 +108,33 @@ export const orderItems = pgTable('order_items', {
   foreignKey({ name: 'order_items_store_fk', columns: [t.orgId, t.storeId], foreignColumns: [stores.orgId, stores.id] }).onDelete('cascade'),
   foreignKey({ name: 'order_items_order_fk', columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.id] }).onDelete('cascade'),
   foreignKey({ name: 'order_items_product_fk', columns: [t.storeId, t.productId], foreignColumns: [products.storeId, products.id] }),
+  // Mã ly (`0042-3`) được suy ra từ thứ tự dòng món, nên thứ tự phải duy nhất trong một đơn.
+  unique('order_items_order_position_uq').on(t.orderId, t.position),
   check('order_items_qty_check', sql`${t.qty} between 1 and 50`),
   check('order_items_money_check', sql`${t.unitPriceVnd} >= 0 and ${t.lineTotalVnd} = ${t.unitPriceVnd} * ${t.qty}`),
   index('order_items_order_idx').on(t.storeId, t.orderId, t.position),
+])
+
+/**
+ * Ly đã xong khi bếp tick từng ly. Mỗi dòng là một ly đã xong; bỏ tick là xóa dòng. Ly đánh số `1..N` trên cả đơn
+ * theo `order_items.position` rồi theo số lượng (`expandCups`). Đơn ở READY/DELIVERING/COMPLETED được coi là mọi ly
+ * đã xong dù không có dòng nào, nên bảng không cần backfill.
+ */
+export const orderCupProgress = pgTable('order_cup_progress', {
+  orgId: uuid('org_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  cupNo: integer('cup_no').notNull(),
+  orderItemId: uuid('order_item_id').notNull(),
+  doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
+  // Không FK, giống `order_events.actor_user_id` không chặn việc xóa user.
+  doneBy: text('done_by'),
+}, t => [
+  primaryKey({ name: 'order_cup_progress_pk', columns: [t.orderId, t.cupNo] }),
+  foreignKey({ name: 'order_cup_progress_store_fk', columns: [t.orgId, t.storeId], foreignColumns: [stores.orgId, stores.id] }).onDelete('cascade'),
+  foreignKey({ name: 'order_cup_progress_order_fk', columns: [t.storeId, t.orderId], foreignColumns: [orders.storeId, orders.id] }).onDelete('cascade'),
+  foreignKey({ name: 'order_cup_progress_item_fk', columns: [t.storeId, t.orderItemId], foreignColumns: [orderItems.storeId, orderItems.id] }).onDelete('cascade'),
+  check('order_cup_progress_cup_no_check', sql`${t.cupNo} >= 1`),
 ])
 
 export const orderEvents = pgTable('order_events', {

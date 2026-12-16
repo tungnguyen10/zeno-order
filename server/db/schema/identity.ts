@@ -1,4 +1,5 @@
-import { boolean, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import type { OpeningHours } from '../../../shared/store-hours'
 
 export const orgRole = pgEnum('org_role', ['OWNER'])
@@ -43,6 +44,8 @@ export const stores = pgTable('stores', {
   orgId: uuid('org_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
+  // Mã ngắn do chủ quán tự nhập, ghép vào đầu số đơn (`Q7-261216-0042`). Null = chưa nhập: số đơn giữ dạng `YYMMDD-NNNN`.
+  code: text('code'),
   status: entityStatus('status').notNull().default('ACTIVE'),
   isAcceptingOrders: boolean('is_accepting_orders').notNull().default(false),
   dineInEnabled: boolean('dine_in_enabled').notNull().default(true),
@@ -57,6 +60,9 @@ export const stores = pgTable('stores', {
   ...timestamps,
 }, t => [
   unique('stores_org_id_id_uq').on(t.orgId, t.id),
+  // Postgres coi các NULL là khác nhau, nên nhiều cửa hàng chưa nhập mã không vi phạm.
+  unique('stores_org_code_uq').on(t.orgId, t.code),
+  check('stores_code_format_check', sql`${t.code} is null or ${t.code} ~ '^[A-Z][A-Z0-9]{1,5}$'`),
   index('stores_org_idx').on(t.orgId),
 ])
 

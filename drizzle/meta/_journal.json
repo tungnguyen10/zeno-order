@@ -85,6 +85,13 @@
       "when": 1797240941394,
       "tag": "0012_order_number_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797406599310,
+      "tag": "0013_store_codes_cup_progress",
+      "breakpoints": true
     }
   ]
 }
