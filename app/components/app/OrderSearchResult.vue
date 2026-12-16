@@ -21,8 +21,8 @@ const who = computed(() => [props.order.customerName, maskPhone(props.order.cust
     @click="emit('open')"
   >
     <span class="flex flex-wrap items-center justify-between gap-2">
-      <span class="flex flex-wrap items-center gap-2">
-        <span class="font-mono text-base font-semibold text-default">{{ order.orderNumber }}</span>
+      <span class="flex min-w-0 flex-wrap items-center gap-2">
+        <AppOrderNumber :value="order.orderNumber" class="min-w-0 text-base font-semibold text-default" />
         <AppCancelledBadge :by="order.cancelledBy" />
       </span>
       <span class="font-mono text-sm font-semibold text-default">{{ formatVnd(order.totalVnd) }}</span>

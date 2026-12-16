@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ORDER_NUMBER_FORMAT } from '#shared/order-number'
 import { MAX_LINE_QUANTITY } from '#shared/pricing'
 import { CHECKOUT_LIMITS } from '#shared/schemas/checkout'
 
@@ -40,7 +41,7 @@ const entrySchema = z.object({
   token: z.string().min(1).max(128),
   publicCode: z.string().min(1).max(16),
   // Mục lưu trước khi có số đơn không có trường này: tùy chọn để vẫn đọc được.
-  orderNumber: z.string().max(20).regex(/^\d{6}-\d{4,}$/).optional(),
+  orderNumber: z.string().max(20).regex(ORDER_NUMBER_FORMAT).optional(),
   storeSlug: z.string().min(1).max(64),
   storeName: z.string().max(200),
   totalVnd: z.number().int().nonnegative(),

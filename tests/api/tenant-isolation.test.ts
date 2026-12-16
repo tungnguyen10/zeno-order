@@ -247,10 +247,12 @@ describe('POST /api/organizations', () => {
   it('creates once, then ORG_EXISTS', async () => {
     const user = { userId: `user_${randomUUID()}`, email: `new-${Date.now()}@example.com` }
     const token = await auth.sign({ sub: user.userId, email: user.email, name: 'Mới' })
-    const body = { orgName: 'Nhóm Mới', storeName: 'Quán Mới', storeSlug: `quan-moi-${Date.now().toString(36)}` }
+    const body = { orgName: 'Nhóm Mới', storeName: 'Quán Mới', storeSlug: `quan-moi-${Date.now().toString(36)}`, storeCode: ' t01 ' }
     const first = await call('POST', '/api/organizations', token, body)
     expect(first.status).toBe(201)
-    expect(first.body.store).toMatchObject({ slug: body.storeSlug, role: 'OWNER' })
+    expect(first.body.store).toMatchObject({ slug: body.storeSlug, code: 'T01', role: 'OWNER' })
+    const me = await call('GET', '/api/me', token)
+    expect(me.body.stores).toEqual([expect.objectContaining({ slug: body.storeSlug, code: 'T01' })])
     const second = await call('POST', '/api/organizations', token, { ...body, storeSlug: `${body.storeSlug}-2` })
     expect(second).toMatchObject({ status: 409, body: { code: 'ORG_EXISTS' } })
   })
@@ -258,15 +260,29 @@ describe('POST /api/organizations', () => {
   it('returns SLUG_TAKEN for an existing slug', async () => {
     const user = await createUser()
     const token = await auth.sign({ sub: user.userId, email: user.email })
-    const res = await call('POST', '/api/organizations', token, { orgName: 'X Group', storeName: 'X Store', storeSlug: ids.storeA1Slug })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'X Group', storeName: 'X Store', storeSlug: ids.storeA1Slug, storeCode: 'T01' })
     expect(res).toMatchObject({ status: 409, body: { code: 'SLUG_TAKEN', details: { field: 'storeSlug' } } })
   })
 
   it.each(['app', 'Bad Slug', 'ab'])('rejects slug %s with 400', async (storeSlug) => {
     const user = await createUser()
     const token = await auth.sign({ sub: user.userId, email: user.email })
-    const res = await call('POST', '/api/organizations', token, { orgName: 'Y Group', storeName: 'Y Store', storeSlug })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'Y Group', storeName: 'Y Store', storeSlug, storeCode: 'T01' })
     expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+
+  it.each<[string, string | undefined]>([
+    ['missing', undefined],
+    ['empty', '  '],
+    ['malformed', 'Q-7'],
+    ['digit first', '7Q'],
+  ])('rejects a %s store code with 400 on the code field and creates nothing', async (_label, storeCode) => {
+    const user = await createUser()
+    const token = await auth.sign({ sub: user.userId, email: user.email })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'Z Group', storeName: 'Z Store', storeSlug: `quan-z-${Date.now().toString(36)}`, storeCode })
+    expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [expect.objectContaining({ path: 'storeCode' })] } })
+    const me = await call('GET', '/api/me', token)
+    expect(me.body.stores).toEqual([])
   })
 
   it('rejects malformed JSON with 400', async () => {

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { expectNoHorizontalOverflow } from './support/layout'
+import { E2E_STORE_CODE } from './support/owner'
 
 const PASSWORD = 'E2e-Password-123'
 
@@ -13,6 +14,8 @@ async function expectTouchTarget(locator: Locator) {
 async function expectHitArea(locator: Locator) {
   await expect(locator).toBeVisible()
   const hits = await locator.evaluate((el) => {
+    // Giữa màn hình: gần đáy thì điểm đo rơi vào thanh điều hướng cố định chứ không phải do vùng bấm thiếu.
+    el.scrollIntoView({ block: 'center' })
     const rect = el.getBoundingClientRect()
     const x = rect.left + rect.width / 2
     const y = rect.top + rect.height / 2
@@ -45,6 +48,7 @@ async function onboard(page: Page, storeName: string, slug: string) {
   await page.getByLabel('Tên doanh nghiệp').fill(`${storeName} Group`)
   await page.getByLabel('Tên cửa hàng').fill(storeName)
   await page.getByLabel('Đường dẫn cửa hàng').fill(slug)
+  await page.getByLabel('Mã cửa hàng').fill(E2E_STORE_CODE)
   await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
   await expect(page).toHaveURL(/\/app\/orders$/)
   await expect(page.getByTestId('active-store-name')).toHaveText(storeName)
@@ -72,16 +76,35 @@ test('owner signs up, onboards, edits settings, survives reload and signs out', 
   await page.getByLabel('Tên cửa hàng').fill('Trà Sữa E2E')
   await expect(page.getByLabel('Đường dẫn cửa hàng')).toHaveValue('tra-sua-e2e')
   await page.getByLabel('Đường dẫn cửa hàng').fill(slug)
+
+  // Mã cửa hàng bắt buộc, không điền sẵn (Quyết định 12): để trống thì không tạo được.
+  const code = page.getByLabel('Mã cửa hàng')
+  await expect(code).toHaveValue('')
+  await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
+  await expect(page.getByText('Cần nhập mã cửa hàng')).toBeVisible()
+  await expect(page).toHaveURL(/\/onboarding$/)
+  // Gõ chữ thường có khoảng trắng: ví dụ dưới ô hiện mã đã chuẩn hóa.
+  await code.fill(' t01 ')
+  // Nuxt UI chỉ kiểm tra lại ô khi gõ sau khi ô đã rời focus một lần; rời ô thì lỗi cũ mất và gợi ý hiện lại.
+  await code.blur()
+  await expect(page.getByText('Cần nhập mã cửa hàng')).toHaveCount(0)
+  await expect(page.getByTestId('store-code-help')).toContainText(/T01-\d{6}-0042/)
+  await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
 
   await expect(page).toHaveURL(/\/app\/orders$/)
   await expect(page.getByTestId('active-store-name')).toHaveText('Trà Sữa E2E')
+  await expect(page.getByTestId('active-store-code')).toHaveText(E2E_STORE_CODE)
 
   await page.reload()
   await expect(page.getByTestId('active-store-name')).toHaveText('Trà Sữa E2E')
 
   await page.getByRole('link', { name: 'Cài đặt', exact: true }).click()
   await expect(page).toHaveURL(/\/app\/settings$/)
+  // Đã có mã nên không có dòng nhắc; chưa có đơn mang mã nên vẫn sửa được.
+  await expect(page.getByLabel('Mã cửa hàng')).toHaveValue(E2E_STORE_CODE)
+  await expect(page.getByLabel('Mã cửa hàng')).not.toHaveAttribute('readonly')
+  await expect(page.getByTestId('store-code-nudge')).toHaveCount(0)
   const accepting = page.getByRole('switch', { name: 'Đang nhận đơn' })
   await expect(accepting).not.toBeChecked()
   await expectTouchTarget(page.locator('label', { hasText: 'Đang nhận đơn' }))

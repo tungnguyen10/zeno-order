@@ -6,7 +6,7 @@ import { orderEvents, orders, stores } from '../../server/db/schema'
 import { openStore, pickupBody, seedCartJson, seedMenu } from '../support/checkout-fixtures'
 import { seedCodOrder } from './support/flows'
 import { expectNoHorizontalOverflow } from './support/layout'
-import { signUpAndOnboard } from './support/owner'
+import { E2E_STORE_CODE, signUpAndOnboard } from './support/owner'
 
 test.afterAll(async () => {
   await closeDb()
@@ -159,6 +159,16 @@ test('order history: "Sửa đơn" keeps the guest, search by phone digits or na
 
   await search.fill('van hung')
   await expect(results.getByRole('button')).toHaveCount(3)
+
+  // Cửa hàng tạo qua onboarding có mã: số đầy đủ mang mã, tìm được cả khi gõ thường và cách bằng dấu cách.
+  expect(latest!.orderNumber).toMatch(new RegExp(`^${E2E_STORE_CODE}-\\d{6}-\\d{4}$`))
+  await search.fill(latest!.orderNumber.toLowerCase().replaceAll('-', ' '))
+  await expect(results.getByRole('button')).toHaveCount(1)
+  await expect(page.getByTestId(`search-result-${latest!.orderNumber}`)).toBeVisible()
+  // Dạng không mã vẫn tìm ra đơn mang mã (khớp ngày + số trong cửa hàng).
+  await search.fill(latest!.orderNumber.slice(E2E_STORE_CODE.length + 1))
+  await expect(results.getByRole('button')).toHaveCount(1)
+  await expectNoHorizontalOverflow(page)
 
   await page.getByTestId(`search-result-${latest!.orderNumber}`).click()
   const customer = page.getByRole('dialog').getByTestId('customer-card')

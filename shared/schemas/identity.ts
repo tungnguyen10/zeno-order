@@ -37,6 +37,8 @@ export const onboardingInputSchema = z.object({
   orgName: nameSchema,
   storeName: nameSchema,
   storeSlug: slugSchema,
+  /** Bắt buộc ở onboarding (Quyết định 12: không có mã mặc định, chủ quán tự nhập). */
+  storeCode: storeCodeSchema,
 })
 export type OnboardingInput = z.output<typeof onboardingInputSchema>
 

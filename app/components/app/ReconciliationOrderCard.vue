@@ -30,10 +30,10 @@ function confirm() {
   <ZCard variant="raised" padding="md">
     <div class="flex flex-col gap-3">
       <div class="flex items-start justify-between gap-3">
-        <p class="font-mono text-lg font-medium text-default">
-          {{ order.orderNumber }}
+        <p class="min-w-0 text-lg font-medium text-default">
+          <AppOrderNumber :value="order.orderNumber" />
         </p>
-        <p class="font-mono text-default">
+        <p class="shrink-0 font-mono text-default">
           {{ formatVnd(order.totalVnd) }}
         </p>
       </div>

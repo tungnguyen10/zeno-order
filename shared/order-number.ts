@@ -12,6 +12,9 @@ import { normalizeSearch } from './text-search'
  */
 export const DAILY_NUMBER_MIN_DIGITS = 4
 
+/** Số đầy đủ đã cấp, có hoặc không có mã; phải khớp `orders_order_number_format_check` trong DB. */
+export const ORDER_NUMBER_FORMAT = /^(?:[A-Z][A-Z0-9]{1,5}-)?\d{6}-\d{4,}$/
+
 export function shortOrderNumber(dailyNumber: number): string {
   return String(dailyNumber).padStart(DAILY_NUMBER_MIN_DIGITS, '0')
 }

@@ -8,6 +8,7 @@ import { z } from 'zod'
 export const STORE_CODE_PATTERN = /^[A-Z][A-Z0-9]{1,5}$/
 
 export const STORE_CODE_FORMAT_MESSAGE = 'Mã cửa hàng gồm 2–6 chữ cái hoặc số, bắt đầu bằng chữ cái'
+export const STORE_CODE_REQUIRED_MESSAGE = 'Cần nhập mã cửa hàng'
 
 /** Bỏ khoảng trắng, bỏ dấu tiếng Việt và viết hoa: " q7 " → "Q7", "Hà Đông" → "HADONG". Không tự sửa ký tự khác. */
 export function normalizeStoreCode(raw: string): string {
@@ -23,7 +24,18 @@ export function isStoreCode(value: string): boolean {
   return STORE_CODE_PATTERN.test(value)
 }
 
-/** Ô "Mã cửa hàng": chuẩn hóa trước khi kiểm tra định dạng. Dùng chung cho onboarding và cài đặt. */
+/** Tên cửa hàng kèm mã khi có (`Q7 · Quán Quận 7`); chưa có mã thì chỉ có tên. */
+export function storeLabel(store: { name: string, code: string | null }): string {
+  return store.code ? `${store.code} · ${store.name}` : store.name
+}
+
+/**
+ * Ô "Mã cửa hàng": chuẩn hóa trước khi kiểm tra định dạng, chỉ báo một lỗi (trống hoặc sai định dạng).
+ * Dùng chung cho onboarding (bắt buộc) và cài đặt (xóa mã là gửi `null`, không gửi chuỗi rỗng).
+ */
 export const storeCodeSchema = z.string()
   .transform(normalizeStoreCode)
-  .pipe(z.string().regex(STORE_CODE_PATTERN, STORE_CODE_FORMAT_MESSAGE))
+  .superRefine((value, ctx) => {
+    if (!value) ctx.addIssue({ code: 'custom', message: STORE_CODE_REQUIRED_MESSAGE })
+    else if (!isStoreCode(value)) ctx.addIssue({ code: 'custom', message: STORE_CODE_FORMAT_MESSAGE })
+  })

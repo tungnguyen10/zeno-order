@@ -37,11 +37,11 @@ const label = computed(() => (closed.value ? props.order.orderNumber : shortOrde
           @click="emit('open')"
         >
           <span class="flex items-center justify-between gap-3">
-            <span class="flex flex-wrap items-center gap-2">
-              <span class="font-mono font-semibold text-default" :class="closed ? 'text-lg' : 'text-2xl'" data-testid="order-number">{{ label }}</span>
+            <span class="flex min-w-0 flex-wrap items-center gap-2">
+              <AppOrderNumber :value="label" class="min-w-0 font-semibold text-default" :class="closed ? 'text-lg' : 'text-2xl'" data-testid="order-number" />
               <AppCancelledBadge :by="order.cancelledBy" />
             </span>
-            <span class="flex items-center gap-2">
+            <span class="flex shrink-0 items-center gap-2">
               <ZBadge v-if="order.latePayment" status="warning" size="sm">Chuyển muộn</ZBadge>
               <ZBadge :status="paymentTone(order.paymentStatus)" size="sm">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>
             </span>

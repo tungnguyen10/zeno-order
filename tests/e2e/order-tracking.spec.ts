@@ -7,8 +7,8 @@ import { deliveryBody, openStore, pickupBody, seedCartJson, seedMenu, teaItem } 
 import { createTenant } from '../support/fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
 
-async function seed(testInfo: TestInfo) {
-  const tenant = await createTenant(`trk${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`)
+async function seed(testInfo: TestInfo, opts: { code?: string } = {}) {
+  const tenant = await createTenant(`trk${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`, opts)
   await openStore(tenant.store.id, { deliveryEnabled: true })
   return { store: tenant.store, menu: await seedMenu(tenant.store) }
 }
@@ -57,6 +57,27 @@ test('shows code, progress, masked contact and totals, and follows status change
   await getDb().update(orders).set({ status: 'CANCELLED' }).where(eq(orders.publicCode, created.publicCode))
   await expect(page.getByText('Quán đã hủy đơn này')).toBeVisible({ timeout: 12_000 })
   await expect(page.getByRole('list', { name: 'Tiến độ đơn hàng' })).toHaveCount(0)
+})
+
+test('a store with the longest code shows the full order number at 360px without horizontal scroll', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo, { code: 'HN0001' })
+  const created = await placeOrder(request, store.slug, deliveryBody(menu))
+  expect(created.orderNumber).toMatch(/^HN0001-\d{6}-\d{4}$/)
+
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
+  await expectNoHorizontalOverflow(page)
+})
+
+test('a store without a code still takes orders with the plain number', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  expect(created.orderNumber).toMatch(/^\d{6}-\d{4}$/)
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
 })
 
 test('renders customer text as text, and ships no-referrer + noindex headers (Review Focus #2, #3)', async ({ page, request }, testInfo) => {

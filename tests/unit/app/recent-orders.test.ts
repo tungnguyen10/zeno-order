@@ -87,6 +87,20 @@ describe('order number in recent orders', () => {
     expect(list.map(item => [item.token, item.orderNumber])).toEqual([['new', '261214-0042'], ['old', undefined]])
   })
 
+  it('keeps order numbers that carry a store code and drops malformed ones', () => {
+    const raw = JSON.stringify([
+      entry({ token: 'coded', orderNumber: 'Q7-261216-0042' }),
+      entry({ token: 'long', orderNumber: 'HN0001-261216-10000' }),
+      entry({ token: 'lower', orderNumber: 'q7-261216-0042' }),
+      entry({ token: 'digit-first', orderNumber: '7Q-261216-0042' }),
+    ])
+    expect(parseRecentOrders(raw).map(item => [item.token, item.orderNumber])).toEqual([
+      ['coded', 'Q7-261216-0042'],
+      ['long', 'HN0001-261216-10000'],
+    ])
+    expect(recentOrderLabel(entry({ orderNumber: 'Q7-261216-0042' }))).toBe('Q7-261216-0042')
+  })
+
   it('labels with the order number, falling back to the old code', () => {
     expect(recentOrderLabel(entry({ orderNumber: '261214-0042' }))).toBe('261214-0042')
     expect(recentOrderLabel(entry())).toBe('#AB23CD')

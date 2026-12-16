@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
           <span class="font-mono text-5xl font-semibold leading-none text-default" data-testid="order-call-number">{{ callNumber }}</span>
         </h1>
         <p class="text-sm text-muted">
-          Mã đơn <span class="font-mono" data-testid="order-number">{{ order.orderNumber }}</span>
+          Mã đơn <AppOrderNumber :value="order.orderNumber" data-testid="order-number" />
         </p>
         <div>
           <ZBadge :status="customerStatusTone(order.status)" data-testid="order-status">

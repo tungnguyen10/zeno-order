@@ -84,8 +84,8 @@ function confirmOther() {
           <dt class="shrink-0">
             Mã trên giao dịch thuộc:
           </dt>
-          <dd class="font-mono text-default">
-            {{ item.matchedOrder.orderNumber }} ({{ formatVnd(item.matchedOrder.totalVnd) }})
+          <dd class="min-w-0 font-mono text-default">
+            <AppOrderNumber :value="item.matchedOrder.orderNumber" /> ({{ formatVnd(item.matchedOrder.totalVnd) }})
           </dd>
         </div>
       </dl>

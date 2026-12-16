@@ -132,7 +132,7 @@ async function printTicket() {
         <ZAlert v-if="error" color="warning" title="Không cập nhật được đơn" :description="error" />
         <div class="flex flex-col gap-1">
           <p class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-xl font-semibold text-default" data-testid="detail-order-number">{{ order.orderNumber }}</span>
+            <AppOrderNumber :value="order.orderNumber" class="min-w-0 text-xl font-semibold text-default" data-testid="detail-order-number" />
             <AppCancelledBadge :by="order.cancelledBy" />
           </p>
           <p class="text-xs text-muted">

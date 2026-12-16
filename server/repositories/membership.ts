@@ -66,6 +66,7 @@ export async function listAccessibleStores(db: DbOrTx, userId: string): Promise<
       orgId: stores.orgId,
       name: stores.name,
       slug: stores.slug,
+      code: stores.code,
       isAcceptingOrders: stores.isAcceptingOrders,
       orgRole: organizationMembers.role,
       storeRole: storeMembers.role,
@@ -82,7 +83,7 @@ export async function listAccessibleStores(db: DbOrTx, userId: string): Promise<
   return rows.flatMap((row) => {
     const role = effectiveRole(row.orgRole, row.storeRole)
     if (!role) return []
-    return [{ id: row.id, orgId: row.orgId, name: row.name, slug: row.slug, isAcceptingOrders: row.isAcceptingOrders, role }]
+    return [{ id: row.id, orgId: row.orgId, name: row.name, slug: row.slug, code: row.code, isAcceptingOrders: row.isAcceptingOrders, role }]
   })
 }
 

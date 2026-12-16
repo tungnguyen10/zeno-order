@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { storeLabel } from '#shared/store-code'
+
 const { stores, activeStore, setActiveStore } = useActiveStore()
 
-const storeItems = computed(() => stores.value.map(store => ({ label: store.name, value: store.id })))
+// Mã đứng trước tên (`Q7 · Quán Quận 7`) để phân biệt các chi nhánh trùng tên; chưa có mã thì chỉ có tên.
+const storeItems = computed(() => stores.value.map(store => ({ label: storeLabel(store), value: store.id })))
 const selectedStoreId = computed({
   get: () => activeStore.value?.id,
   set: (id) => {
@@ -17,8 +20,12 @@ const selectedStoreId = computed({
       <ZSelect v-model="selectedStoreId" :items="storeItems" aria-label="Chọn cửa hàng" class="min-w-0 flex-1" />
       <span data-testid="active-store-name" class="sr-only">{{ activeStore?.name }}</span>
     </template>
-    <p v-else data-testid="active-store-name" class="min-w-0 truncate font-semibold text-default md:text-lg">
-      {{ activeStore?.name }}
+    <p v-else class="min-w-0 truncate font-semibold text-default md:text-lg">
+      <template v-if="activeStore?.code">
+        <span data-testid="active-store-code" class="font-mono">{{ activeStore.code }}</span>
+        <span aria-hidden="true" class="text-muted"> · </span>
+      </template>
+      <span data-testid="active-store-name">{{ activeStore?.name }}</span>
     </p>
     <ZBadge
       v-if="activeStore"
