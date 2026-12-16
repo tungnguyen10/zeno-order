@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { openingHoursSchema } from '../store-hours'
+import { storeCodeSchema } from '../store-code'
 
 export const RESERVED_SLUGS = [
   'admin', 'api', 'app', 'assets', 'auth', 'help', 'invite', 'login', 'logout', 'o', 'onboarding',
@@ -47,6 +48,8 @@ const pausedUntilSchema = z.union([
 
 export const updateStoreInputSchema = z.object({
   name: nameSchema.optional(),
+  /** null = xóa mã (chỉ được khi chưa có đơn mang mã đó). */
+  code: storeCodeSchema.nullable().optional(),
   isAcceptingOrders: z.boolean().optional(),
   openingHours: openingHoursSchema.nullable().optional(),
   pausedUntil: pausedUntilSchema.optional(),

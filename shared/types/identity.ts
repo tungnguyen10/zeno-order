@@ -12,6 +12,10 @@ export interface StoreSummary {
 }
 
 export interface StoreDetail extends StoreSummary {
+  /** Mã cửa hàng trong số đơn (`Q7`), null khi chủ quán chưa nhập. */
+  code: string | null
+  /** true khi đã có đơn mang mã này: không đổi/xóa được nữa. */
+  codeLocked: boolean
   dineInEnabled: boolean
   pickupEnabled: boolean
   deliveryEnabled: boolean

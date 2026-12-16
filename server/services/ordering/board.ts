@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { OrderStatus } from '#shared/enums'
 import { cancelledByFromEvent, TAB_STATUSES, type BoardTab, type CancelledBy } from '#shared/order-flow'
-import { escapeLike, parseOrderQuery } from '#shared/order-number'
+import { escapeLike, formatOrderNumber, parseOrderQuery } from '#shared/order-number'
 import { optionLabels } from '#shared/order-snapshot'
 import type { BoardOrder, BoardOrderItem, BoardResponse, CustomerSummary, OrderDetailResponse, OrderSearchResponse } from '#shared/types/orders'
 import type { StoreContext } from '../../auth/guards'
@@ -207,7 +207,10 @@ export function searchFilterFor(q: string, now: Date): OrderSearchFilter | null 
   const query = parseOrderQuery(q)
   switch (query.kind) {
     case 'empty': return null
-    case 'order_number': return { kind: 'order_number', orderNumber: query.orderNumber }
+    case 'order_number':
+      return query.storeCode
+        ? { kind: 'order_number', orderNumber: formatOrderNumber(query.storeCode, query.orderDate, query.dailyNumber) }
+        : { kind: 'order_date_number', orderDate: query.orderDate, dailyNumber: query.dailyNumber }
     case 'digits4': return { kind: 'digits4', dailyNumber: Number(query.digits), phoneSuffix: query.digits, today: toVnDate(now) }
     case 'phone': return { kind: 'phone', phone: query.phone }
     case 'phone_suffix': return { kind: 'phone_suffix', digits: query.digits }

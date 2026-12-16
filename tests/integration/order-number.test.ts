@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { checkoutInputSchema, type CheckoutBody } from '#shared/schemas/checkout'
 import { toVnDate } from '#shared/vn-date'
 import { closeDb, getDb } from '../../server/db/client'
-import { orders, storeDailyCounters } from '../../server/db/schema'
+import { orders, storeDailyCounters, stores } from '../../server/db/schema'
 import { createOrder, type CreateOrderDeps } from '../../server/services/ordering/create-order'
 import { allocateOrderNumber } from '../../server/services/ordering/daily-number'
 import { openStore, pickupBody, seedMenu, type SeededMenu } from '../support/checkout-fixtures'
@@ -143,3 +143,30 @@ describe('createOrder — order numbers', () => {
     expect((await place(nextBody(otherMenu), other.slug)).response.dailyNumber).toBe(1)
   })
 })
+
+describe('E4 — order numbers with a store code', () => {
+  const setCode = (storeId: string, code: string | null) => getDb().update(stores).set({ code }).where(eq(stores.id, storeId))
+
+  it('puts the store code in front of the number', async () => {
+    await setCode(tenant.store.id, 'Q7')
+    const now = new Date('2026-12-16T03:00:00Z')
+    expect(await allocate(tenant.store.id, tenant.org.id, now)).toEqual({ orderDate: '2026-12-16', dailyNumber: 1, orderNumber: 'Q7-261216-0001' })
+  })
+
+  it('keeps counting the same day after the code is entered; earlier numbers do not change', async () => {
+    const first = await place(nextBody(menu))
+    await setCode(tenant.store.id, 'Q7')
+    const second = await place(nextBody(menu))
+    const date = first.response.orderNumber.slice(0, 6)
+    expect(first.response.orderNumber).toBe(`${date}-0001`)
+    expect(second.response.orderNumber).toBe(`Q7-${date}-0002`)
+    const rows = await getDb().select({ orderNumber: orders.orderNumber }).from(orders).where(eq(orders.storeId, tenant.store.id)).orderBy(orders.dailyNumber)
+    expect(rows.map(row => row.orderNumber)).toEqual([`${date}-0001`, `Q7-${date}-0002`])
+  })
+
+  it('refuses to allocate for a store that is not in the given organization', async () => {
+    const other = await createTenant('num-x')
+    await expect(allocate(tenant.store.id, other.org.id)).rejects.toThrow(/store not found/)
+  })
+})
+

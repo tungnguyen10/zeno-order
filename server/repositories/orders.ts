@@ -170,7 +170,10 @@ export async function listLatestCancelEvents(db: DbOrTx, scope: OrderScope, orde
 
 /** Điều kiện tìm lịch sử đơn đã được phân loại sẵn (`parseOrderQuery`); mọi giá trị đều qua tham số, không ghép chuỗi. */
 export type OrderSearchFilter =
+  /** Số có mã cửa hàng: khớp nguyên chuỗi, nên mã của cửa hàng khác không ra kết quả. */
   | { kind: 'order_number', orderNumber: string }
+  /** Số không mã: khớp ngày + số trong ngày, nên ra cả đơn cũ (chưa có mã) lẫn đơn mang mã của cửa hàng này. */
+  | { kind: 'order_date_number', orderDate: string, dailyNumber: number }
   | { kind: 'digits4', dailyNumber: number, phoneSuffix: string, today: string }
   | { kind: 'phone', phone: string }
   | { kind: 'phone_suffix', digits: string }
@@ -182,6 +185,10 @@ export async function searchOrders(db: DbOrTx, scope: OrderScope, filter: OrderS
   switch (filter.kind) {
     case 'order_number':
       return base.where(and(inScope(scope), eq(orders.orderNumber, filter.orderNumber))).limit(limit)
+    case 'order_date_number':
+      return base
+        .where(and(inScope(scope), eq(orders.orderDate, filter.orderDate), eq(orders.dailyNumber, filter.dailyNumber)))
+        .limit(limit)
     case 'phone':
       return base.where(and(inScope(scope), eq(orders.customerPhone, filter.phone))).orderBy(...newestFirst).limit(limit)
     case 'phone_suffix':

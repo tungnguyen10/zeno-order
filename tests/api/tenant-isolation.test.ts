@@ -208,6 +208,21 @@ describe('PATCH /api/stores/:storeId', () => {
     const res = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, {})
     expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
   })
+
+  it('E2 — lets the owner enter a store code, normalized, and rejects a bad or duplicate one on the code field', async () => {
+    const ok = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: ' q7 ' })
+    expect(ok).toMatchObject({ status: 200, body: { code: 'Q7', codeLocked: false } })
+
+    const bad = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: 'Q-7' })
+    expect(bad).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [{ path: 'code' }] } })
+
+    const taken = await call('PATCH', `/api/stores/${ids.storeA2}`, tokens.ownerA, { code: 'Q7' })
+    expect(taken).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [{ path: 'code' }] } })
+
+    expect(await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.staffA1, { code: 'HN01' })).toMatchObject({ status: 403 })
+    // Trả lại như cũ để các test sau vẫn thấy số đơn không mã.
+    expect(await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: null })).toMatchObject({ status: 200, body: { code: null } })
+  })
 })
 
 describe('listing endpoints', () => {

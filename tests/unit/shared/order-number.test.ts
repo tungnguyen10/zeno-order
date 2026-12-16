@@ -12,10 +12,15 @@ describe('shortOrderNumber', () => {
 })
 
 describe('formatOrderNumber', () => {
-  it('builds YYMMDD-NNNN from the Vietnam order date', () => {
-    expect(formatOrderNumber('2026-12-14', 42)).toBe('261214-0042')
-    expect(formatOrderNumber('2027-01-05', 1)).toBe('270105-0001')
-    expect(formatOrderNumber('2026-12-14', 10000)).toBe('261214-10000')
+  it('builds YYMMDD-NNNN from the Vietnam order date when the store has no code', () => {
+    expect(formatOrderNumber(null, '2026-12-14', 42)).toBe('261214-0042')
+    expect(formatOrderNumber(null, '2027-01-05', 1)).toBe('270105-0001')
+    expect(formatOrderNumber(null, '2026-12-14', 10000)).toBe('261214-10000')
+  })
+
+  it('puts the store code in front when the store has one', () => {
+    expect(formatOrderNumber('Q7', '2026-12-16', 42)).toBe('Q7-261216-0042')
+    expect(formatOrderNumber('ABCDEF', '2026-12-16', 10000)).toBe('ABCDEF-261216-10000')
   })
 })
 
@@ -51,11 +56,32 @@ describe('parseOrderQuery', () => {
     expect(parseOrderQuery('   ')).toEqual({ kind: 'empty' })
   })
 
+  const uncoded = (orderDate: string, dailyNumber: number) => ({ kind: 'order_number', storeCode: null, orderDate, dailyNumber })
+  const coded = (storeCode: string, orderDate: string, dailyNumber: number) => ({ kind: 'order_number', storeCode, orderDate, dailyNumber })
+
   it('recognizes full order numbers with a dash, a space or nothing in between', () => {
-    expect(parseOrderQuery('261214-0042')).toEqual({ kind: 'order_number', orderNumber: '261214-0042' })
-    expect(parseOrderQuery('261214 0042')).toEqual({ kind: 'order_number', orderNumber: '261214-0042' })
-    expect(parseOrderQuery('2612140042')).toEqual({ kind: 'order_number', orderNumber: '261214-0042' })
-    expect(parseOrderQuery(' 261214-10000 ')).toEqual({ kind: 'order_number', orderNumber: '261214-10000' })
+    expect(parseOrderQuery('261214-0042')).toEqual(uncoded('2026-12-14', 42))
+    expect(parseOrderQuery('261214 0042')).toEqual(uncoded('2026-12-14', 42))
+    expect(parseOrderQuery('2612140042')).toEqual(uncoded('2026-12-14', 42))
+    expect(parseOrderQuery(' 261214-10000 ')).toEqual(uncoded('2026-12-14', 10000))
+  })
+
+  it('recognizes order numbers with a store code in any case and with spaces', () => {
+    expect(parseOrderQuery('Q7-261216-0042')).toEqual(coded('Q7', '2026-12-16', 42))
+    expect(parseOrderQuery('q7 261216 0042')).toEqual(coded('Q7', '2026-12-16', 42))
+    expect(parseOrderQuery('hn01-2612160042')).toEqual(coded('HN01', '2026-12-16', 42))
+    expect(parseOrderQuery(' ABCDEF - 261216-10000 ')).toEqual(coded('ABCDEF', '2026-12-16', 10000))
+  })
+
+  it('needs a separator between the store code and the date', () => {
+    expect(parseOrderQuery('Q7261216-0042').kind).not.toBe('order_number')
+  })
+
+  it('treats impossible dates as nothing to search', () => {
+    expect(parseOrderQuery('261340-0042')).toEqual({ kind: 'empty' })
+    expect(parseOrderQuery('260230-0042')).toEqual({ kind: 'empty' })
+    expect(parseOrderQuery('Q7-261232-0042')).toEqual({ kind: 'empty' })
+    expect(parseOrderQuery('280229-0001')).toEqual(uncoded('2028-02-29', 1))
   })
 
   it('treats exactly 4 digits as ambiguous between a call number and a phone suffix', () => {

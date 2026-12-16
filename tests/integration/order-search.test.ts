@@ -103,6 +103,28 @@ describe('A6 — order history search', () => {
     expect((await search('Lan')).map(o => o.id)).toEqual([mine.id])
   })
 
+  it('E5 — finds a coded order by its full number in any case, and by date + number without the code', async () => {
+    const coded = await rawOrder({ date: '2026-12-16', n: 42, orderNumber: 'Q7-261216-0042' })
+    const older = await rawOrder({ date: '2026-12-15', n: 42 })
+    await rawOrder({ date: '2026-12-16', n: 43, orderNumber: 'Q7-261216-0043' })
+    for (const q of ['Q7-261216-0042', 'q7 261216 0042', 'q7-2612160042', '261216-0042', '2612160042']) {
+      expect((await search(q)).map(o => o.id), q).toEqual([coded.id])
+    }
+    expect((await search('261215-0042')).map(o => o.id)).toEqual([older.id])
+  })
+
+  it('E5 — a code that is not this store\'s finds nothing, even when the date and number match', async () => {
+    await rawOrder({ date: '2026-12-16', n: 42, orderNumber: 'Q7-261216-0042' })
+    await rawOrder({ date: '2026-12-15', n: 1 })
+    expect(await search('HN01-261216-0042')).toEqual([])
+    expect(await search('Q7-261215-0001')).toEqual([])
+  })
+
+  it('E5 — an impossible date finds nothing instead of failing', async () => {
+    await rawOrder({ date: '2026-12-16', n: 42 })
+    expect(await search('261340-0042')).toEqual([])
+  })
+
   it('caps results at 30 and includes items, the order number and who cancelled', async () => {
     for (let n = 1; n <= 31; n++) await rawOrder({ n })
     const results = await search('Lan')
