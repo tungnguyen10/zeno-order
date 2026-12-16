@@ -1,20 +1,21 @@
 # ZENO — Giai đoạn 2 vận hành tại quán: Số đơn, nhận diện khách và màn hình gọi số — Implementation Plan
 
-> **For agentic workers:** Thực thi theo từng task, đánh dấu checkbox (`- [ ]`) khi xong. Không commit khi chưa được yêu cầu. **Trạng thái: rev 7 (2026-12-14) — đã sửa các lỗi nêu trong đề xuất điều chỉnh và áp dụng nốt 4 cải tiến (1.2, 2.1, 2.2, 2.3); khung đối tác giao hàng đã gỡ (tạm hoãn). Xem "Nhật ký điều chỉnh".**
+> **For agentic workers:** Thực thi theo từng task, đánh dấu checkbox (`- [ ]`) khi xong. Không commit khi chưa được yêu cầu. **Trạng thái: rev 13 (2026-12-16) — rev 13: in lại tem theo ly, theo món hoặc cả đơn khi tem bị rách/hỏng (F8); rev 8/10: số đơn mang mã cửa hàng do chủ quán tự nhập (phần E); rev 9/10: mã từng ly, in tem từng ly trên máy in giấy cuộn, bếp tick xong từng ly hoặc cả đơn (phần F); rev 11: dữ liệu mẫu chuẩn hóa (phần G), bỏ luồng "Thêm chi nhánh"; rev 12: bổ sung lưu ý kỹ thuật trước khi làm E/F/G (test helper, sắp xếp ly, sự kiện trạng thái, chống in đúp, tìm số đơn không mã, seed một transaction). E và F dùng chung migration `0013`; E, F, G chưa làm. Các bước 1–5 (rev 7) đã làm xong và push. Xem "Nhật ký điều chỉnh".**
 
 **Goal:**
-1. Mỗi đơn có **số đơn dài, duy nhất theo quán, đọc được ngày** (`261214-0042`), tra cứu lại được sau nhiều tháng; dạng ngắn `0042` dùng để gọi/nhận món tại quầy.
+1. Mỗi đơn có **số đơn dài, đọc được chi nhánh và ngày** (`Q7-261214-0042`), duy nhất trong cả tổ chức khi cửa hàng đã nhập mã, tra cứu lại được sau nhiều tháng; dạng ngắn `0042` dùng để gọi/nhận món tại quầy. **Mở cho chuỗi nhiều chi nhánh** (rev 8): mỗi cửa hàng có mã ngắn riêng trong tổ chức, do chủ quán tự nhập (rev 10).
 2. **Mỗi đơn gắn với một khách** (theo SĐT đã chuẩn hóa), để biết "đơn này của ai", "khách này đã đặt mấy lần, lần cuối khi nào". Đây là nền dữ liệu cho thống kê, báo cáo và gợi ý theo sở thích ở Giai đoạn 3. Dữ liệu không thu từ bây giờ thì sau này không có lại được.
 3. **Tìm lịch sử** theo số đơn, SĐT, tên khách.
 4. **Màn hình gọi số** ở quầy: cột "Đang làm" và "Mời nhận món", có chuông khi có số mới.
 
 **Phạm vi chia đôi (đã tách có chủ ý):**
-- **Giai đoạn 2 (plan này):** cấp số, gắn khách, tìm lịch sử, thẻ khách trong chi tiết đơn, màn gọi số.
+- **Giai đoạn 2 (plan này):** cấp số, gắn khách, tìm lịch sử, thẻ khách trong chi tiết đơn, màn gọi số; rev 8–11 thêm mã cửa hàng, mã ly/tem ly/tick từng ly, dữ liệu mẫu chuẩn hóa.
 - **Giai đoạn 3 (chưa làm, chỉ nêu hướng ở cuối):** trang khách hàng, món/ tùy chọn hay gọi, báo cáo khách mới/quay lại, gợi ý khi khách quay lại.
 
-**Architecture:** Một migration (`0012`), không đụng code payments (chỉ đổi cách hiển thị mã đơn).
+**Architecture:** Hai migration: `0012` (số đơn + khách, đã làm) và `0013` (mã cửa hàng rev 8 + trạng thái từng ly rev 9–10); không đụng code payments (chỉ đổi cách hiển thị mã đơn).
 - **Số đơn** cấp trong **cùng transaction tạo đơn** bằng bảng đếm theo `(store_id, ngày VN)`: `INSERT … ON CONFLICT DO UPDATE SET last_number = last_number + 1 RETURNING` khóa dòng đếm nên không trùng số; transaction lỗi thì rollback cả số.
-- **`order_number` (text, duy nhất theo quán) là khóa tra cứu mới** vì đã có ngày trong số. `public_code` giữ nguyên cho guest token, link, thanh toán, đối soát.
+- **`order_number` (text) là khóa tra cứu mới** vì đã có mã cửa hàng và ngày trong số: duy nhất theo quán và (từ rev 8, với số có mã) duy nhất trong tổ chức. `public_code` giữ nguyên cho guest token, link, thanh toán, đối soát.
+- **Mã cửa hàng** (`stores.code`, rev 8): mã ngắn duy nhất trong tổ chức, chủ quán tự nhập (rev 10, không có mã mặc định), ghép vào đầu số đơn; khóa lại khi đã có đơn mang mã để số đơn đã cấp luôn khớp mã. Chưa nhập mã thì số đơn giữ dạng `YYMMDD-NNNN`.
 - **Khách** là bảng `customers` theo **tổ chức** (khóa `org_id` + SĐT chuẩn hóa), được upsert trong transaction tạo đơn; `orders.customer_id` trỏ tới. Thống kê **tính từ bảng đơn lúc đọc**, không lưu bộ đếm (tránh sai lệch khi hủy/hoàn tiền).
 - **Màn gọi số** `/app/call` cho nhân viên đã đăng nhập, đọc endpoint gọn `call-board` (không PII), polling 3 giây chỉ khi tab hiển thị, dùng lại `useVisiblePolling`, `createChime`, `useScreenWakeLock`, `useFocusMode`.
 
@@ -26,11 +27,16 @@
 
 | | Ví dụ | Dùng ở đâu |
 |---|---|---|
-| **Số đơn đầy đủ** `YYMMDD-NNNN` | `261214-0042` | Lưu DB (`orders.order_number`), tìm kiếm, lịch sử, đối soát, báo cáo, chi tiết đơn, trang khách (dòng "Mã đơn"). |
+| **Mã cửa hàng** `CCCC` (2–6 ký tự, chữ cái đầu; rev 8, **chủ quán tự nhập**, rev 10) | `Q7`, `HN01`, `CN01` | Đầu số đơn đầy đủ; bộ chọn cửa hàng và cài đặt cửa hàng. |
+| **Số đơn đầy đủ** `{MÃ_CỬA_HÀNG}-YYMMDD-NNNN` (rev 8); cửa hàng chưa nhập mã và đơn cấp trước khi có mã: `YYMMDD-NNNN` | `Q7-261214-0042`, `261214-0042` | Lưu DB (`orders.order_number`), tìm kiếm, lịch sử, đối soát, báo cáo, chi tiết đơn, trang khách (dòng "Mã đơn"). |
 | **Số gọi** `NNNN` (tối thiểu 4 chữ số, đệm 0) | `0042` | Phiếu bếp, thẻ bếp, màn gọi số, khối "Số của bạn" của khách, thông báo. |
+| **Mã ly** `NNNN-K` (rev 10; `K` = thứ tự ly trên cả đơn, từ 1, theo dòng món rồi theo số lượng) | `0042-3` | Thẻ bếp (ô tick từng ly), chi tiết đơn, tem ly. Bản đầy đủ khi cần tra cứu: `Q7-261216-0042-3`. |
+| **Tem ly** `NNNN-K · K/N` (`N` = tổng số ly của **cả đơn**) | `0042-3 · 3/5` | Tem dán lên từng ly/hộp, in trên máy in giấy cuộn. |
 
 - Đếm từ `0001` mỗi ngày theo giờ Việt Nam. **Không có trần cứng**: số được đệm tối thiểu 4 chữ số và tự dài thêm khi vượt `9999` (`10000`, `10001`, …). Lý do: một trần sẽ làm khách **không đặt được đơn** ở đơn thứ 10000 trong ngày và có thể làm migration backfill thất bại nếu dữ liệu cũ có ngày bất thường (ví dụ dữ liệu test/spam).
-- Số đầy đủ là **duy nhất theo quán** nên là khóa tra cứu hợp lệ (khác với số gọi, lặp lại mỗi ngày).
+- Số đầy đủ là **duy nhất theo quán**; số có mã cửa hàng còn **duy nhất trong tổ chức** vì mã cửa hàng duy nhất trong tổ chức; là khóa tra cứu hợp lệ (khác với số gọi, lặp lại mỗi ngày).
+- **Không có mã doanh nghiệp** trong số đơn (Quyết định 13): mỗi tổ chức là một quán/chuỗi độc lập, khách và nhân viên không bao giờ thấy đơn của tổ chức khác.
+- Số gọi `NNNN` **không đổi** ở rev 8: bếp, màn gọi số, khối "Số của bạn", push vẫn là `0042`.
 - Ngày lấy từ `toVnDate(now)` (UTC+7), không dùng `now()::date` của Postgres.
 
 ## Global Constraints
@@ -40,7 +46,7 @@ Giữ nguyên ràng buộc Giai đoạn 1 (mobile-first 360px, control ≥ 44px,
 - **Dữ liệu khách chỉ dùng nội bộ trong quán, không dùng cho mục đích thương mại** (chủ quán xác nhận 2026-12-14): không bán/chia sẻ cho bên thứ ba, không xuất sang dịch vụ quảng cáo/tiếp thị, không có tính năng gửi tin tiếp thị ở mọi giai đoạn trừ khi có quyết định mới. Hệ quả cho code: không có tích hợp đẩy dữ liệu khách sang hệ thống bên ngoài.
 - **PII:** `customers` và mọi thống kê theo khách chỉ trả cho `requireStoreStaff` của đúng store; **không bao giờ** xuất hiện trong `public/**`, trang `/o/[token]`, log, GA4 (`useAnalytics` vẫn không gửi PII). Nhân viên một store chỉ thấy số liệu của **đơn tại store đó**, dù khách là của cả tổ chức.
 - **Idempotency:** request tạo đơn lặp lại trả đúng đơn cũ, **không** cấp số mới, không upsert khách lần nữa.
-- **Thứ tự khóa cố định** (tránh deadlock): dòng đếm số đơn → dòng khách → insert đơn.
+- **Thứ tự khóa cố định** (tránh deadlock): dòng cửa hàng (khóa đọc, có từ trước trong `prepareOrder`; rev 8 thêm `FOR KEY SHARE` khi đọc mã) → dòng đếm số đơn → dòng khách → insert đơn.
 - **Migration an toàn trên DB đang có đơn**, có test chạy trên dữ liệu cũ.
 - Phát âm thanh/đọc số phải feature-detect, hỏng êm.
 
@@ -127,6 +133,158 @@ Giữ nguyên ràng buộc Giai đoạn 1 (mobile-first 360px, control ≥ 44px,
 - Test thêm: SQL backfill `customer_name_search` của migration 0012 khớp `customerNameSearch()` trên tên mẫu (NFC/NFD, hoa, Đ, khoảng trắng, rỗng, NULL); "Sửa đơn" rồi đặt lại cùng một khách (2.3); giỏ hàng giữ thông tin khách sau khi đặt; `FORBIDDEN_PUBLIC_KEYS` thêm `customerId`/`customerNameSearch`.
 - Sửa spec cũ: tiêu đề tab "🔔 0001 đã xong"; nút "Gán vào đơn <số đơn>" ở đối soát; ô "Khu vực giao" là `button` (lỗi có sẵn từ `2c01d6d`, không do Giai đoạn 2); toast tìm theo `exact` để không trùng vùng `aria-live`.
 
+## E. Mã cửa hàng, mở cho nhiều chi nhánh (rev 8, sửa rev 10; chưa làm)
+
+Nguồn: đề xuất `CoffeeFlow_MultiStore_Identifier_Design.md` (2026-12-16), đã đối chiếu với code; chỉ lấy phần mã cửa hàng trong số đơn (xem Nhật ký điều chỉnh). **Rev 10: chủ quán tự nhập mã, không có mã mặc định** (Quyết định 12). Cửa hàng chưa nhập mã vẫn nhận đơn bình thường, số đơn giữ dạng `YYMMDD-NNNN`.
+
+- [x] **E1. Migration `0013_store_codes_cup_progress.sql`** (dùng chung với F1; sinh bằng `drizzle-kit generate`; tách khỏi `0012` vì DB dev/test đã chạy `0012`, sửa `0012` sẽ không được chạy lại)
+  - `stores` thêm `code text null`, **không backfill, không mã mặc định**; `UNIQUE (org_id, code)` (Postgres cho phép nhiều `NULL`, nên nhiều cửa hàng chưa có mã không vi phạm); `CHECK (code IS NULL OR code ~ '^[A-Z][A-Z0-9]{1,5}$')` (bắt đầu bằng chữ cái để không lẫn với số ngày/SĐT khi tìm kiếm).
+  - **Không ghi lại số đơn đã cấp:** đơn cũ giữ `YYMMDD-NNNN`, vì số đó đã in trên phiếu và đã hiện cho khách. Chỉ đơn tạo sau khi cửa hàng có mã mới mang `{MÃ}-YYMMDD-NNNN`.
+  - Đổi `orders_order_number_format_check` thành `order_number ~ '^([A-Z][A-Z0-9]{1,5}-)?[0-9]{6}-[0-9]{4,}$'` (nhận cả hai dạng).
+  - Giữ `UNIQUE (store_id, order_number)`; thêm unique index một phần `(org_id, order_number) WHERE order_number ~ '^[A-Z]'`: số có mã là duy nhất trong tổ chức. Số không mã của hai chi nhánh có thể trùng nhau (`261216-0001` ở cả hai) nên không đưa vào index này.
+- [x] **E2. Quy tắc mã cửa hàng** (`shared/store-code.ts`): `STORE_CODE_PATTERN`, `normalizeStoreCode` (bỏ khoảng trắng, viết hoa, bỏ dấu tiếng Việt). Không có hàm gợi ý mã. Schema Zod dùng chung cho tạo/sửa cửa hàng.
+  - **Chưa có mã:** nhập lúc nào cũng được, kể cả khi cửa hàng đã có đơn cũ (đơn cũ không đổi số).
+  - **Đã có mã:** đổi hoặc xóa được khi chưa có đơn nào mang mã đó (`order_number LIKE code || '-%'` trong cửa hàng). Có rồi → `STATUS_CONFLICT` "Cửa hàng đã có đơn mang mã này nên không đổi được".
+  - Đổi mã khóa dòng `stores` (`FOR UPDATE`); cấp số đơn đọc `code` bằng `FOR KEY SHARE` trong transaction tạo đơn (*khi làm: `KEY SHARE` thay cho `SHARE` để không chặn việc sửa tên/giờ mở cửa; sửa cài đặt không đổi mã chỉ khóa `FOR NO KEY UPDATE`*). Nhờ vậy không có đơn mang mã cũ được tạo xen giữa lúc kiểm tra và lúc đổi mã. Các khóa đọc không chặn nhau, nên không làm chậm việc đặt đơn.
+  - Trùng mã trong tổ chức → `VALIDATION_FAILED` gắn vào ô "Mã cửa hàng". Cùng mã ở tổ chức khác thì hợp lệ.
+- [x] **E3. Nhập và sửa mã:**
+  - Onboarding (`app/pages/onboarding.vue` → `POST /api/organizations` → `services/identity/onboarding.ts`, hiện là **nơi duy nhất tạo cửa hàng**) có ô **"Mã cửa hàng" bắt buộc, để trống** (placeholder "VD: Q7, HN01"), gợi ý dưới ô "In trên số đơn, ví dụ Q7-261216-0042. Không đổi được sau khi có đơn mang mã này."
+  - Trang cài đặt (`app/pages/app/settings.vue` → `PATCH /api/stores/:storeId`) nhập/sửa được theo E2; khi đã khóa thì hiện chỉ đọc kèm lý do.
+  - Cửa hàng chưa có mã: trang cài đặt có dòng nhắc nổi bật "Nhập mã cửa hàng để số đơn có mã chi nhánh" (chỉ chủ quán thấy).
+  - Không có luồng "Thêm chi nhánh" (Quyết định 16): mỗi chi nhánh là một cửa hàng, tạo qua onboarding.
+- [x] **E4. Cấp số:** `findPublicStore` trả thêm `code`; `allocateOrderNumber` và `formatOrderNumber(storeCode | null, orderDate, dailyNumber)` ghép mã khi có, không có mã thì ra `YYMMDD-NNNN` như hiện tại. `orderNumber` trong DTO và response tạo đơn tự mang định dạng mới, không thêm trường. Số gọi và bộ đếm theo ngày không đổi, kể cả ngày cửa hàng vừa nhập mã.
+- [x] **E5. Tìm kiếm** (`parseOrderQuery`, A6):
+  - `Q7-261216-0042`, `q7 261216 0042` → kiểu `order_number` có mã; mã khác mã cửa hàng đang xem → không có kết quả (tìm cả chuỗi là việc của Giai đoạn 3).
+  - `261216-0042` (không có mã) khớp `order_date` + `daily_number` trong cửa hàng hiện tại, nên tìm được cả đơn cũ lẫn đơn có mã. **Hiện code so cả chuỗi** (`eq(orders.orderNumber, …)` trong `server/repositories/orders.ts`), nên sau E4 dạng không mã sẽ không ra đơn mang mã; phải đổi như sau (rev 12):
+    - `parseOrderQuery` trả `{ kind: 'order_number', storeCode: string | null, orderDate: 'YYYY-MM-DD', dailyNumber }` (năm `20YY`; *khi làm: gộp hai dạng vào một kiểu, `storeCode` null khi không có mã*). Dạng có mã bắt buộc có dấu cách/gạch giữa mã và ngày.
+    - Ngày không hợp lệ (`261340`, `260230`) → không có kết quả (`kind: 'empty'`), không ném lỗi.
+    - Truy vấn dạng không mã: `store_id = ? AND order_date = ? AND daily_number = ?`, dùng ràng buộc duy nhất `(store_id, order_date, daily_number)` đã có từ A1. Dạng có mã: *khi làm*, ghép lại bằng `formatOrderNumber` rồi so nguyên chuỗi trong cửa hàng, nên mã của cửa hàng khác tự nhiên không ra kết quả và không cần đọc mã cửa hàng.
+    - Giữ thứ tự hiện tại "SĐT trước, số đơn sau": SĐT luôn bắt đầu bằng `0`/`84`/`+84`, số đơn bắt đầu bằng chữ cái (có mã) hoặc `YY` của năm `20xx`.
+  - Các kiểu còn lại (4 chữ số, SĐT, tên) giữ nguyên.
+- [x] **E6. Hiển thị:**
+  - Số đầy đủ dài tối đa khoảng 19 ký tự: kiểm tra `OrderCard` (tab "Khác"), tiêu đề `OrderDetailSlideover`, kết quả tìm kiếm, thẻ đối soát và dòng "Mã đơn" trên `/o/[token]` ở 360px (cho phép xuống dòng ở dấu `-`, không cắt chữ, không scroll ngang).
+  - Bộ chọn cửa hàng và trang cài đặt hiện mã cạnh tên (`Q7 · Quán Quận 7`); chưa có mã thì chỉ hiện tên.
+  - `recent-orders`: regex `orderNumber` nhận cả hai dạng.
+- [x] **E7. Test:**
+  - **Test helper (làm cùng lúc với E3, rev 12):** helper dùng chung `createTenant`/`createStore` (`tests/support/fixtures.ts`) ghi thẳng vào DB, không qua `POST /api/organizations`, nên **không bị lỗi** khi onboarding bắt buộc mã; cửa hàng của chúng mặc định chưa có mã (số `YYMMDD-NNNN`). `createStore` thêm tham số `code` tùy chọn để test cả hai dạng. Chỗ phải sửa là các test gọi API onboarding (khoảng 19 lời gọi trong `identity-service`, `tenant-isolation`, `payment-setup-api`, `pr7-guards`) và hai helper e2e đi qua màn onboarding thật (`tests/e2e/support/owner.ts`, `flows.ts`): truyền **mã cố định** (ví dụ `T01`), không sinh ngẫu nhiên. Mã chỉ cần duy nhất trong một tổ chức và mỗi test tự tạo tổ chức riêng, nên mã cố định cho kết quả ổn định. Giữ các test kiểm tra lỗi thiếu/sai `code`.
+  - Unit: `formatOrderNumber` có/không mã; `parseOrderQuery` có/không mã, chữ thường, khoảng trắng; `normalizeStoreCode`.
+  - Integration: migration `0013` trên DB có đơn cũ (mã `NULL`, số cũ giữ nguyên, CHECK mới nhận cả hai dạng); nhập mã → đơn mới có mã, đơn cũ không đổi; cùng mã ở hai tổ chức hợp lệ, trùng trong một tổ chức bị từ chối; đổi mã trước/sau đơn mang mã; đổi mã chạy song song với tạo đơn không ra đơn mang mã cũ; unique index một phần; tìm có mã, không mã, mã của cửa hàng khác.
+  - API/hardening: route tạo/sửa cửa hàng nhận và kiểm tra `code`, onboarding thiếu mã → `VALIDATION_FAILED`; tenant-matrix không đổi.
+  - Nuxt: ô "Mã cửa hàng" ở onboarding (bắt buộc, không điền sẵn) và cài đặt (dòng nhắc khi chưa có mã, chỉ đọc khi đã khóa); số đầy đủ ở các màn B1.
+  - E2E: onboarding nhập mã; khách thấy "Mã đơn Q7-…"; tìm bằng số đầy đủ có mã; cửa hàng chưa có mã vẫn đặt đơn được; 360px không scroll ngang. Cửa hàng e2e tạo qua onboarding **sẽ có mã** (sửa so với rev 11); các spec hiện có đọc `orderNumber` từ response chứ không ghi cứng số, nên hầu như không phải sửa expectation. Rà lại chỗ nào còn ghi cứng dạng `YYMMDD-NNNN`.
+- [x] **E8. Gate:** như D (lint, typecheck, unit + Nuxt, integration, API, hardening sau khi build lại, e2e); thử `0012` + `0013` trên Neon branch có dữ liệu thật trước khi áp dụng.
+
+## F. Mã ly, tem ly và bếp tick từng ly (rev 9, sửa rev 10; chưa làm)
+
+Mục tiêu: **mỗi ly** trong đơn có mã riêng, in trên tem dán ly; bếp đánh dấu xong **từng ly** hoặc **cả đơn** (Quyết định 17). Khi mọi ly xong, đơn tự sang "Sẵn sàng" để nhân viên phục vụ biết mà đưa cho khách. Tab "Sẵn sàng", màn gọi số và banner trên trang khách đều đã có sẵn.
+
+- [x] **F1. Migration (gộp vào `0013`):**
+  - Bảng mới `order_cup_progress`: `org_id`, `store_id`, `order_id`, `cup_no integer` (thứ tự ly trong đơn, từ 1), `order_item_id uuid` (dòng món chứa ly), `done_at timestamptz not null default now()`, `done_by text null` (user đã tick; không FK, giống `order_events.actor_user_id`). PK `(order_id, cup_no)`; `CHECK (cup_no >= 1)`; FK ghép theo mẫu `order_items`/`order_events` (`(org_id, store_id)` → `stores`, `(store_id, order_id)` → `orders`, `ON DELETE CASCADE`). **Mỗi dòng là một ly đã xong**; bỏ tick là xóa dòng.
+  - **Không tạo sẵn dòng cho mọi ly và không backfill:** đơn ở `READY`, `DELIVERING`, `COMPLETED` được coi là mọi ly đã xong (suy ra từ trạng thái), nên đơn cũ không cần dữ liệu mới và `create-order` không đổi.
+  - `order_items`: thêm `UNIQUE (order_id, position)` để thứ tự ly ổn định. Hiện `position` có index nhưng chưa có ràng buộc duy nhất; dữ liệu đã đúng vì `create-order` đánh số `0..n-1`. Kiểm tra trùng trước khi thêm ràng buộc.
+- [ ] **F2. Mã ly (`shared/order-number.ts`):**
+  - Ly đánh số `1..N` trên cả đơn, đi theo dòng món (`position` tăng dần), trong mỗi dòng theo số lượng. Ví dụ đơn "2× Trà đào, 1× Bạc xỉu, 2× Trà vải": ly 1–2 là Trà đào, ly 3 là Bạc xỉu, ly 4–5 là Trà vải.
+  - `cupCode(dailyNumber, cupNo)` → `0042-3`; `fullCupCode(orderNumber, cupNo)` → `Q7-261216-0042-3`; `expandCups(items)` → `[{ cupNo, itemId, lineNo }]`, dùng chung cho server, thẻ bếp và tem.
+  - **`expandCups` tự sắp theo `position` tăng dần** (rev 12) trước khi đánh số, không tin thứ tự đầu vào; vì vậy `items` trong DTO phải mang `position` (hoặc `lineNo`). Các truy vấn hiện có đã sắp đúng (`listItems`: `position, id`; `public-view`, `guest-cancel`: `position`; `reporting.ts` chỉ cộng dồn), nhưng việc tự sắp giúp mã ly không sai nếu sau này có truy vấn quên `ORDER BY`. Truy vấn mới trong `cup-progress.ts` vẫn ghi `ORDER BY position`.
+  - **Không lưu cột mã:** món trong đơn không bao giờ thay đổi sau khi tạo ("Sửa đơn" là hủy đơn cũ và tạo đơn mới số mới), nên số ly suy ra được ổn định.
+  - DTO `BoardOrder.items[]` thêm `cups: { cupNo, done }[]`; đơn thêm `cupsDone`, `cupsTotal`.
+- [ ] **F3. Tick từng ly `PATCH /api/stores/:storeId/orders/:orderId/cups/:cupNo`**, body `{ done: boolean }`:
+  - `requireStoreStaff`, `no-store`. Service `server/services/ordering/cup-progress.ts`, một transaction, **khóa dòng đơn** (`SELECT … FOR UPDATE`) để hai người tick cùng lúc không làm sai trạng thái đơn.
+  - `cupNo` ngoài `1..N` → `NOT_FOUND`. Chỉ khi đơn đang `NEW` hoặc `PREPARING` (khác → `STATUS_CONFLICT`, UI tải lại).
+  - **Dùng chung lõi chuyển trạng thái (rev 12):** tách phần trong transaction của `changeOrderStatus` (kiểm `nextStatuses` theo vai trò, `transitionOrder` có điều kiện `WHERE status = expected`, ghi `STATUS_CHANGED`) thành hàm `transitionInTx(tx, scope, { orderId, from, to, actorUserId })`. `changeOrderStatus` và `cup-progress.ts` cùng gọi hàm này, nên sự kiện do tick tạo ra giống hệt khi bấm nút.
+  - Tick ly đầu tiên của đơn `NEW` → đơn tự sang `PREPARING` (ghi sự kiện `STATUS_CHANGED` `NEW → PREPARING`, actor = người tick).
+  - Tick ly cuối cùng → đơn tự sang `READY` (ghi `STATUS_CHANGED` `PREPARING → READY`, actor = người tick).
+  - **Đơn chỉ có 1 ly đang `NEW`** (tick đầu cũng là tick cuối): ghi **hai** sự kiện trong cùng transaction, `NEW → PREPARING` rồi `PREPARING → READY`, để quy tắc "tick đầu → đang làm" luôn đúng và có mốc bắt đầu làm.
+  - Khi đơn sang `READY`, server **không** gửi push nào thêm: màn gọi số lấy `readyAt` từ sự kiện có `to_state = 'READY'`, chuông màn gọi số và banner khách dựa vào polling. Chỉ cần ghi đúng sự kiện là đủ.
+  - Bỏ tick (`done: false`) chỉ khi đơn chưa `READY`. **Bỏ tick về `0/N` thì đơn giữ `PREPARING`, không lùi về `NEW`** (rev 12): `canGuestCancel` chỉ cho khách hủy/sửa khi đơn ở `NEW`/`AWAITING_PAYMENT`, lùi về `NEW` sẽ mở lại nút hủy/sửa cho đơn bếp đã bắt đầu làm. Mỗi lần tick ghi sự kiện `ITEM_DONE`, bỏ tick ghi `ITEM_UNDONE` (`metadata: { cupNo, itemId }`, không đổi `from/to_state`).
+  - Idempotent: tick ly đã xong hoặc bỏ tick ly chưa xong → trả trạng thái hiện tại, không ghi sự kiện.
+- [ ] **F4. Xong cả đơn:** nút "Đã xong"/"Xong luôn" hiện có (`changeOrderStatus` sang `READY`) giữ nguyên, không thêm endpoint. Không cần ghi dòng cho các ly còn lại, vì `READY` đã nghĩa là mọi ly xong (F1).
+- [ ] **F5. Thẻ bếp (`KitchenTicket.vue`):**
+  - Mỗi dòng món hiện tên, tùy chọn, ghi chú như hiện tại. Bên dưới là hàng ô tick, **mỗi ô một ly** (≥ 44px, `role="checkbox"` + `aria-checked`, nhãn đọc "Ly 0042-3, Trà vải, chưa xong"). Ô hiện số ly `3`; ly đã xong có dấu ✓ và gạch ngang, không chỉ dựa vào màu. Dòng chỉ có 1 ly thì cả hàng là vùng chạm. Ô xuống hàng khi nhiều ly, không scroll ngang ở 360px.
+  - Dòng tiến độ "3/5 ly xong" cạnh số đơn.
+  - Nút "Đã xong" cả đơn giữ nguyên; khi còn ly chưa tick thì nhãn là "Xong cả đơn".
+  - Cập nhật lạc quan (optimistic) rồi đồng bộ theo phản hồi. Lỗi `STATUS_CONFLICT` → toast "Đơn vừa được người khác cập nhật" + tải lại (như Phase 1).
+  - `aggregateItems` (tổng "Cần làm") **trừ số ly đã xong** khỏi số lượng.
+- [ ] **F6. Màn đơn và phục vụ:**
+  - `OrderCard` của đơn `PREPARING` hiện "3/5 ly xong". Đơn sang `READY` (tự động hoặc bấm tay) nằm ở tab "Sẵn sàng" như hiện tại.
+  - `OrderDetailSlideover` liệt kê từng ly kèm mã và trạng thái xong.
+  - Trang khách `/o/[token]` **không** đổi (không hiện tiến độ từng ly ở Giai đoạn 2).
+- [ ] **F7. Tem ly (`shared/cup-labels.ts`, thuần):** `buildCupLabels(order)` ra một tem cho mỗi ly. Mỗi tem gồm: số gọi lớn `0042`, mã ly `0042-3`, `3/5`, tên món, tùy chọn, ghi chú món, nơi nhận (`Mang đi` / `Bàn 5` / `Giao hàng`), giờ đặt và **số đơn đầy đủ** `Q7-261216-0042` (dòng nhỏ cuối tem, để tra cứu khi khách hỏi lại). **Không in tên khách, SĐT, địa chỉ** (Quyết định 18), vì tem đi theo ly ra ngoài quán.
+- [ ] **F8. In tem trên máy in giấy cuộn đang dùng** (Quyết định 19):
+  - Nút "In tem" trên thẻ bếp và chi tiết đơn in mọi ly của đơn.
+  - **In lại tem (rev 13)**, khi bếp lỡ làm rách, dính nước hoặc in mờ:
+    - Nút **"In lại tem"** trên thẻ bếp (đơn `NEW`/`PREPARING`) và trong chi tiết đơn (mọi trạng thái trừ `CANCELLED`/`AWAITING_PAYMENT`, vì tem có thể hỏng cả sau khi đơn đã `READY`).
+    - Bấm nút mở bảng chọn (`ZModal` dạng sheet từ dưới lên trên điện thoại), có 3 mức:
+      - **Tất cả**: nút lớn "In lại tất cả N tem".
+      - **Theo món**: mỗi dòng món một hàng "Trà đào · 2 tem", bấm là chọn hoặc bỏ chọn mọi ly của món đó.
+      - **Theo ly**: các ô ly `0042-1`, `0042-2`… để chọn đúng ly bị rách.
+    - Nút xác nhận ghi rõ số tem sẽ in ("In 1 tem", "In 3 tem"), tắt khi chưa chọn gì. Mọi vùng chạm ≥ 44px; ô ly dùng `role="checkbox"`.
+    - Không dùng chính ô tick ly trên thẻ bếp để in lại: bấm ô đó là đánh dấu xong, gộp hai việc vào một chỗ dễ bấm nhầm.
+    - Tem in lại có thêm dòng nhỏ **"In lại HH:mm"** để phân biệt với tem cũ còn sót; nội dung còn lại giống hệt tem gốc (cùng mã ly, cùng `K/N`).
+    - In lại **luôn in**, không bị chặn bởi danh sách chống in đúp của tự in tem; cũng không thêm đơn vào danh sách đó.
+    - Đi qua đường in đang chọn (Bluetooth ESC/POS hoặc trình duyệt). In lỗi hoặc chưa kết nối máy in → toast "Chưa in được tem, kiểm tra máy in" và giữ bảng chọn để bấm lại.
+    - Chỉ in ở phía trình duyệt, không ghi DB, không thêm endpoint.
+    - `buildCupLabels(order, { cupNos?, reprintedAt? })`: `cupNos` lọc các ly cần in, `reprintedAt` thêm dòng "In lại".
+  - Khổ giấy theo cài đặt máy in hiện có (`usePrinter.paperWidth` 58/80). Mỗi tem là một khối riêng.
+  - Bluetooth ESC/POS: giữa các tem gửi lệnh cắt giấy (`GS V`) khi bật "Cắt giấy giữa các tem". Tùy chọn này mặc định tắt, vì nhiều máy 58 mm không có dao cắt; khi tắt thì in đường gạch và đẩy giấy để xé tay. Tem bỏ dấu tiếng Việt, dùng lại `stripVietnameseTones`.
+  - Trình duyệt: dùng `@page { size: 58mm auto }` như `app/utils/print-ticket.ts`, mỗi tem `break-after: page`, giữ dấu tiếng Việt.
+  - Cài đặt máy in thêm "Tự in tem khi bắt đầu làm" (mặc định tắt, tách khỏi tự in phiếu bếp), kèm dòng nhắc "Chỉ bật trên một máy nối với máy in".
+  - **Chống in đúp (rev 12):**
+    - Gom tự in phiếu bếp và tự in tem vào một composable dùng chung `useAutoPrint`, đặt ở **màn bếp** (`useKitchenQueue` giữ đủ đơn `NEW` và `PREPARING` kèm món) và trang Đơn hàng. **Không** dựa vào danh sách của tab đang mở.
+    - Giữa các tab trên cùng thiết bị: chỉ tab giữ khóa Web Locks `navigator.locks.request('zeno-autoprint', …)` mới tự in. Danh sách đơn đã in lưu ở `localStorage` (có hạn dùng, ví dụ 24 giờ) để không in lại khi khóa chuyển sang tab khác. Không dùng `sessionStorage`, vì mỗi tab có `sessionStorage` riêng.
+    - Không tự in khi trang vừa tải lần đầu (giữ quy tắc hiện có); tem in khi thấy đơn **mới chuyển** sang `PREPARING` giữa hai lần polling.
+    - Giữa hai thiết bị thì trình duyệt không chặn được: dựa vào cài đặt theo thiết bị (đã lưu ở `localStorage`) và dòng nhắc chỉ bật trên một máy.
+  - **Sửa lỗi có sẵn (từ Tier 1):** `app/pages/app/orders.vue` tự in phiếu bếp chỉ khi đơn mới nằm trong danh sách của **tab đang mở** (`orders.value`), nên đang xem tab "Đang làm"/"Sẵn sàng" thì đơn mới không được tự in. Chuyển sang `useAutoPrint` (lấy đơn theo ID khi cần) sửa luôn lỗi này.
+  - Không làm khổ tem dán 40×30/50×30 mm và lệnh TSPL, vì quán không dùng máy in tem chuyên dụng.
+- [ ] **F9. Test:**
+  - Unit: `expandCups`/`cupCode`/`fullCupCode` (thứ tự theo `position` rồi số lượng); `buildCupLabels` (một tem mỗi ly, `k/N` trên cả đơn, có số đơn đầy đủ, không có tên/SĐT/địa chỉ khách, đơn tại bàn in số bàn); bố cục tem ESC/POS 58/80, có/không lệnh cắt.
+  - Integration:
+    - Tick ly đầu → `PREPARING`; tick ly cuối → `READY` có sự kiện và `readyAt` đúng.
+    - Bỏ tick trước `READY` được; sau `READY` → `STATUS_CONFLICT`.
+    - Hai người tick hai ly cuối cùng lúc → đơn sang `READY` đúng một lần.
+    - Đơn 1 ly đang `NEW`: một lần tick ghi đủ hai sự kiện `NEW → PREPARING`, `PREPARING → READY`.
+    - Bỏ tick về `0/N` → đơn vẫn `PREPARING`; khách không hủy/sửa được.
+    - Khách bấm hủy đúng lúc bếp tick ly đầu: bên commit trước thắng, bên kia nhận `STATUS_CONFLICT`, không có đơn vừa hủy vừa đang làm.
+    - Sự kiện do tick tạo giống sự kiện do `changeOrderStatus` tạo (cùng `event_type`, `from/to_state`, actor).
+    - `cupNo` vượt số ly → `NOT_FOUND`; idempotent; store khác → 404.
+    - Đơn `READY`/`COMPLETED` không có dòng nào vẫn trả mọi ly đã xong.
+  - API/hardening: route mới vào tenant-matrix tự động (anonymous, owner store khác, staff bị vô hiệu).
+  - Unit (rev 13): `buildCupLabels` với `cupNos` chỉ ra đúng các ly đã chọn, giữ nguyên mã ly và `K/N` gốc; `reprintedAt` thêm dòng "In lại HH:mm"; in lại không bị danh sách chống in đúp chặn.
+  - Nuxt (rev 13): bảng "In lại tem" chọn tất cả, theo món (chọn/bỏ mọi ly của món), theo ly; nút xác nhận đếm đúng số tem và tắt khi chưa chọn; in lỗi → toast và giữ bảng; có nút trong chi tiết đơn `READY`, không có ở đơn `CANCELLED`.
+  - Unit (rev 12): `expandCups` nhận món lộn thứ tự vẫn đánh số theo `position`; `useAutoPrint` chỉ in ở tab giữ khóa, không in lại đơn đã có trong danh sách đã in, không in lúc tải lần đầu, in đơn mới dù đang ở tab khác của trang Đơn hàng.
+  - Nuxt: thẻ bếp tick/bỏ tick từng ly, tiến độ, nhãn "Xong cả đơn", optimistic + rollback khi lỗi, tổng "Cần làm" trừ ly đã xong; `OrderCard` hiện tiến độ; nút "In tem".
+  - E2E:
+    - Bếp tick từng ly → ô có dấu ✓; tick ly cuối → đơn sang tab "Sẵn sàng" và màn gọi số "Mời nhận món".
+    - "Xong cả đơn" khi còn ly chưa tick.
+    - In tem qua trình duyệt ra đúng số tem.
+    - In lại: chọn 1 ly → 1 tem có dòng "In lại"; chọn một món 2 ly → 2 tem; "In lại tất cả" → N tem (rev 13).
+    - 360px và tablet không scroll ngang, vùng chạm ≥ 44px.
+- [ ] **F10. Gate:** như E8.
+
+## G. Dữ liệu mẫu chuẩn hóa cho tìm kiếm theo tên (Quyết định 11; rev 11, chưa làm)
+
+Bối cảnh: app đang phát triển, chưa có dữ liệu thật cũ hay mới, nên không cần xử lý đơn cũ ngoài DB. Thay vào đó, tạo **bộ dữ liệu mẫu** đi qua đúng hàm chuẩn hóa của app, để dev/test/e2e có đơn và khách thật sự tìm được theo tên, SĐT, số đơn.
+
+- [ ] **G1. Giữ nguyên câu backfill trong `0012`:** không sửa migration đã chạy trên DB dev/test. Trên DB trống câu này không làm gì; test `name-search-backfill.test.ts` vẫn giữ để đảm bảo SQL khớp `customerNameSearch()`.
+- [ ] **G2. Service `server/services/ordering/seed-orders.ts`**, hàm `seedSampleOrders(db, storeId, { now? })`:
+  - Ghi đơn trong transaction, **dùng lại đúng các hàm của luồng đặt đơn**: `allocateOrderNumber` (nhận `now` để rải đơn qua 3 ngày gần nhất), `upsertCustomerForOrder`, `customerNameSearch`, `normalizeVnPhone`. Không tự viết chuỗi đã chuẩn hóa.
+  - Bỏ qua giờ mở cửa và giới hạn tần suất của `createOrder`, vì đây là dữ liệu mẫu, không phải khách đặt.
+  - Dùng món trong menu mẫu của `seedCatalog`; chưa có menu thì tạo menu mẫu trước.
+  - **Chạy lại không nhân đôi (rev 12): cả bộ seed chạy trong một transaction.** Bước đầu tiên trong transaction: lấy advisory lock `seed-orders:{storeId}` rồi kiểm tra key `seed-order-01` (cố định, mỗi đơn một key `seed-order-01`…); đã có thì bỏ qua cả bộ và báo "Dữ liệu mẫu đã có", **trước** khi gọi `allocateOrderNumber`. Kết quả là tạo đủ cả bộ hoặc không tạo gì, không có trường hợp dừng giữa chừng còn nửa bộ; hai lần chạy cùng lúc không tạo trùng.
+  - Ghi chú: rollback không làm nhảy số, vì `allocateOrderNumber` chạy trong cùng transaction nên bộ đếm cũng được hoàn lại. Kiểm tra key trước chỉ để rõ ràng và đỡ việc thừa.
+- [ ] **G3. Nội dung bộ mẫu** (khoảng 15 đơn, 6 khách):
+  - **Tên khó:** có dấu đầy đủ ("Nguyễn Văn Hùng"), chữ `Đ` ("Trần Thị Đào"), dạng Unicode tổ hợp NFD, chữ hoa ("LÊ MINH ANH"), thừa khoảng trắng ("  Phạm   Thu  "), không có tên (đơn vãng lai).
+  - **SĐT nhiều cách nhập:** `0900001234`, `+84 900 001 234`, `84900001234` → cùng một khách; khách quay lại với tên mới (tên gần nhất ghi đè).
+  - **Đủ hình thức và trạng thái:** Tại bàn / Mang đi / Giao hàng; `NEW`, `PREPARING` (có vài ly đã tick, khi F đã làm), `READY`, `COMPLETED`, `CANCELLED` (có cả "Khách sửa đơn"), qua 3 ngày.
+  - Có trường hợp **trùng số gọi** giữa các ngày (`0001` hôm nay và hôm qua) để thử tìm `0001` ưu tiên đơn hôm nay.
+  - Nếu cửa hàng đã có mã (phần E), số đơn tự mang mã vì đi qua `allocateOrderNumber`.
+- [ ] **G4. Script `scripts/seed-orders.ts`** + lệnh `npm run db:seed:orders`: dùng chung chốt an toàn `assertSeedEnvironment` của `seed-catalog.ts` (chỉ `NEON_BRANCH=test|development`, cần `SEED_STORE_ID`, **không bao giờ chạy trên production**). Dữ liệu mẫu chỉ dùng SĐT dải giả `090000xxxx`, không dùng SĐT thật.
+- [ ] **G5. Test:**
+  - Integration: chạy seed hai lần (lần lượt và cùng lúc) chỉ tạo một bộ; lỗi giữa chừng (ép bằng test seam) không để lại đơn nào; mọi đơn có `customer_name_search` bằng `customerNameSearch(customer_name)`; ba cách nhập SĐT ra đúng một khách; tìm "van hung", "dao", "le minh", đuôi SĐT "1234", `0001` ra đúng đơn.
+  - Chốt an toàn: thiếu cờ hoặc `NEON_BRANCH=production` → từ chối, không ghi gì.
+  - E2E có thể dùng `seedSampleOrders` thay cho việc đặt đơn qua giao diện ở các spec chỉ kiểm tra tìm kiếm.
+- [ ] **G6. Gate:** lint, typecheck, unit + Nuxt, integration.
+
 ## Hướng Giai đoạn 3 (chưa làm, không nằm trong plan này)
 
 Trang `/app/customers` (danh sách, hồ sơ); **sở thích suy ra từ `order_items`** (món và tùy chọn hay gọi, giờ hay đến, hình thức hay chọn); báo cáo khách mới/khách quay lại, tần suất, giá trị trung bình; gợi ý cho **nhân viên** ngay ở quầy ("khách hay gọi …"); xuất CSV; cho khách tự xem/xóa dữ liệu; opt-in riêng cho tiếp thị.
@@ -144,11 +302,26 @@ Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước k
    - *Đã làm (2026-12-15).* Ghi chú khi làm: sự kiện `CALLED` **không** ghi `from_state`/`to_state` (nếu ghi `to_state = READY` thì `readyAt` bị làm mới mỗi lần gọi lại); `readyAt` là subquery SQL tường minh có alias; nút "Gọi lại số" khóa 5 giây sau khi bấm và 60 giây khi gặp `RATE_LIMITED`; shortcut PWA "Gọi số" đặt sau "Đơn hàng"; mục "Gọi số" chỉ ở thanh bên (không thêm vào thanh dưới); màn gọi số chỉ có nút bật/tắt chuông, đọc số và toàn màn hình, không có thao tác với đơn. Push "Đơn mới 0042" (A9) chỉ đổi tiêu đề, thân thông báo giữ "Mang đi · 70.000đ".
 4. **B4** (dòng thông báo dữ liệu khách ở checkout).
    - *Đã làm (2026-12-15).* Ô SĐT đã có sẵn ở đơn tại bàn (trong phần mở rộng "Thêm tên hoặc SĐT…") nên thêm cả gợi ý "Tuỳ chọn, để quán nhớ bạn lần sau.". Câu thông báo: "Quán lưu SĐT và lịch sử đơn để phục vụ bạn tốt hơn lần sau, chỉ dùng trong quán." (thêm vế "chỉ dùng trong quán" theo Quyết định 8), gắn vào ô qua `help` của `ZFormField` nên trình đọc màn hình đọc kèm ô; khi ô báo lỗi thì dòng lỗi thay chỗ dòng này.
-5. **D** (e2e, gate cuối).
+5. **D** (e2e, gate cuối). *Đã làm (2026-12-15).*
+6. **Migration `0013`: E1 + F1** (một migration chung cho E và F).
+   - *Đã làm (2026-12-16).* Ghi chú khi làm: schema trong `identity.ts` (`stores.code`, `stores_org_code_uq`, `stores_code_format_check`) và `ordering.ts` (CHECK số đơn hai dạng, unique index một phần `orders_org_order_number_uq`, `order_items_order_position_uq`, bảng `order_cup_progress` với FK ghép tới `stores`, `orders`, `order_items`); `drizzle/0013_store_codes_cup_progress.sql` sinh bằng `drizzle-kit generate`, chỉ thêm khối chú thích đầu file; test `tests/integration/store-code-cup-schema.test.ts`.
+7. **Server mã cửa hàng: E2, E4, E5.**
+   - *Đã làm (2026-12-16).* Ghi chú khi làm: `shared/store-code.ts` (`STORE_CODE_PATTERN`, `normalizeStoreCode`, `storeCodeSchema`); `formatOrderNumber(storeCode, orderDate, dailyNumber)`; `allocateOrderNumber` tự đọc mã với `FOR KEY SHARE`; `PATCH /api/stores/:storeId` nhận `code` (null = xóa), trùng mã → `VALIDATION_FAILED` với `details: [{ path: 'code' }]`, đã khóa → `STATUS_CONFLICT` `reason: 'STORE_CODE_LOCKED'`; `StoreDetail` thêm `code`, `codeLocked`. Onboarding **chưa** bắt buộc mã (để bước 8, cùng lúc sửa test helper). Test: `tests/unit/shared/store-code.test.ts`, `tests/integration/store-code.test.ts` (gồm tranh chấp đổi mã với đơn đang tạo), thêm ca vào `order-number`, `order-search`, `tenant-isolation`.
+8. **Giao diện mã cửa hàng + test helper: E3, E6, E7, E8** (sửa test helper cùng lúc với việc bắt buộc mã ở onboarding). Kết thúc bằng gate E.
+   - *Đã làm (2026-12-16).* Ghi chú khi làm: trường onboarding tên `storeCode` (cùng kiểu `storeName`/`storeSlug`), lỗi trống "Cần nhập mã cửa hàng" tách khỏi lỗi định dạng (`storeCodeSchema` chỉ báo một lỗi); `StoreSummary` (`/api/me`, chấp nhận lời mời) thêm `code`; gợi ý dưới ô ghép mã đang gõ với ngày hôm nay (`orderNumberExample`, `app/utils/store-code.ts`); trang cài đặt chỉ gửi `code` khi mã thật sự đổi (so sau chuẩn hóa), ô trống = `null`, lỗi trùng mã hiện dưới ô, gặp `STORE_CODE_LOCKED` thì tải lại để ô chuyển chỉ đọc; dòng nhắc chưa có mã hiện ở mọi tab cài đặt, có nút "Nhập mã" khi đang ở tab khác. Bộ chọn cửa hàng hiện `Q7 · Tên` (`storeLabel`), `data-testid="active-store-name"` vẫn chỉ là tên nên e2e cũ không đổi. **Xuống dòng số dài:** trình duyệt không ngắt giữa `-` và chữ số, nên thêm `AppOrderNumber` chèn `<wbr>` sau mỗi `-` (chữ không đổi), dùng ở `OrderCard`, chi tiết đơn, kết quả tìm, hai thẻ đối soát và `/o/[token]`. `recent-orders` dùng `ORDER_NUMBER_FORMAT` chung. Test helper: chỉ 4 chỗ gọi onboarding thật trong integration/API (ít hơn ước tính 19) và 4 helper/spec e2e (`owner.ts`, `flows.ts`, `onboarding.spec.ts`, `payment-webhook.spec.ts`) dùng `E2E_STORE_CODE = 'T01'`; `createStore`/`createTenant` thêm `{ code? }`. Gate E (2026-12-16): lint, typecheck sạch; unit + Nuxt 1696/1696; integration 653/653; API 453/453; hardening 73/73; e2e mobile-chrome + desktop-chrome 152 qua; e2e-hardening 15 qua, 1 bỏ qua (mobile-safari chưa chạy, máy chưa cài WebKit). Hai chỗ sửa test e2e: Nuxt UI chỉ kiểm tra lại ô khi gõ sau khi ô đã rời focus, nên lỗi "Cần nhập mã" còn đến lúc rời ô (hành vi chung của form, không đổi); `expectHitArea` cuộn công tắc vào giữa màn trước khi đo vì trang cài đặt dài thêm. Thử `0012` + `0013` trên Neon branch có dữ liệu thật để ở bước 14.
+9. **Tách `transitionInTx`** từ `changeOrderStatus` (phần lõi của F3), không đổi hành vi; test hiện có phải xanh.
+   - *Đã làm (2026-12-16).* Ghi chú khi làm: file mới `server/services/ordering/order-transition.ts` có `assertTransitionAllowed(order, to, role)` (luật `nextStatuses`, luôn từ chối `CANCELLED`) và `transitionInTx(tx, scope, { orderId, from, fulfillmentType, to, actorUserId, actorRole })` (kiểm luật, `transitionOrder` có điều kiện `WHERE status = from`, hụt thì `STATUS_CONFLICT` kèm trạng thái mới nhất, ghi `STATUS_CHANGED`). Chữ ký thêm `fulfillmentType` và `actorRole` vì `nextStatuses` cần cả hai. `changeOrderStatus` vẫn gọi `assertTransitionAllowed` trước phần kiểm thu tiền để giữ nguyên thứ tự lỗi (`TRANSITION_NOT_ALLOWED` trước `COLLECT_CASH_NOT_COMPLETING`), rồi gọi `transitionInTx` (kiểm luật lần nữa, hàm thuần). Test `tests/integration/order-transition.test.ts`: ghi sự kiện kèm người làm, hai bước trong một transaction (đơn 1 ly), từ chối chuyển sai luật, `STATUS_CONFLICT` khi đơn đã đổi, không với tới đơn cửa hàng khác, rollback theo transaction của người gọi.
+10. **Server tick ly: F2, F3, F4.**
+11. **Giao diện tick ly: F5, F6.**
+12. **In tem: F7, F8 (gồm in lại tem, `useAutoPrint`, sửa lỗi tự in phiếu bếp), F9, F10.** Kết thúc bằng gate F.
+13. **Dữ liệu mẫu: G1–G6.** Có thể đưa lên ngay sau bước 8 nếu cần dữ liệu thử tìm kiếm (bỏ phần ly đã tick).
+14. **Chốt trước khi merge:** gate đầy đủ, thử `0012` + `0013` trên Neon branch có dữ liệu, chọn cách mở PR (Phase 1 chưa vào `develop`).
 
 ## Ngoài phạm vi (giai đoạn sau)
 
 **Kết nối đối tác giao hàng** (GrabFood, ShopeeFood, shipper; thiết kế tạm hoãn ở file `…-delivery-partner-framework-DEFERRED.md`) · Màn gọi số công khai không cần đăng nhập (token riêng cho TV) · Web Push cho khách khi số được gọi · giờ chốt ngày tùy quán (quán mở qua nửa đêm) · tiền tố theo hình thức · nhân viên order hộ · chốt ca · gộp hai khách trùng người (đổi SĐT) · công cụ xóa/ẩn danh khách theo yêu cầu (cần trước khi quảng bá tính năng khách hàng, xem Quyết định 8).
+
+**Từ đề xuất mã định danh CoffeeFlow (rev 8), để sau:** mã doanh nghiệp trong số đơn (Quyết định 13) · `stores.time_zone` và giờ chốt ngày (Quyết định 14) · tìm số đơn trên cả chuỗi và báo cáo gộp chi nhánh (Giai đoạn 3) · mã hóa SĐT, tra cứu bằng HMAC, phân biệt SĐT đã xác minh (cùng lúc với công cụ xóa dữ liệu khách; lưu ý HMAC làm mất tìm theo số cuối SĐT) · idempotency trả `409` khi cùng key khác nội dung (thêm `request_hash`) · bỏ dần `public_code` khỏi giao diện · UUIDv7 · SKU, mã thiết bị, mã nhân viên, nhãn người nhận cho đơn nhóm.
 
 ## Rủi ro và lưu ý
 
@@ -156,15 +329,22 @@ Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước k
 - **Quán mở qua nửa đêm:** đơn 00:30 lấy `0001` của ngày mới dù ca chưa hết. Chấp nhận ở V1.
 - **Một SĐT, nhiều người** (gia đình, SĐT của quán/shipper): hồ sơ khách sẽ gộp. Chấp nhận; tên gần nhất ghi đè.
 - **Khách đổi số:** thành khách mới (gộp thủ công để giai đoạn sau).
+- **Đổi mã cửa hàng sau khi có đơn mang mã** sẽ làm số đơn đã in/đã gửi khách lệch với mã mới: vì vậy mã bị khóa từ đơn đầu tiên mang mã (E2). Đổi tên cửa hàng không ảnh hưởng mã.
+- **Cửa hàng quên nhập mã** vẫn chạy với số `YYMMDD-NNNN`; số trùng giữa hai chi nhánh chưa có mã chỉ gây nhầm khi tra cứu chéo chi nhánh (Giai đoạn 3). Trang cài đặt nhắc chủ quán nhập mã (E3).
+- **Tự sang "Sẵn sàng" khi tick ly cuối** có thể làm bếp lỡ tay gọi khách sớm: ô tick cần vùng chạm lớn và tách xa nút "Xong cả đơn"; bỏ tick được cho tới khi đơn `READY`. Nếu lỡ sang `READY`, nhân viên vẫn thấy đơn ở tab "Sẵn sàng" và xử lý như hiện tại.
+- **Tem đi theo ly ra khỏi quán:** chỉ in số gọi, mã ly, món và số đơn; không in tên, SĐT, địa chỉ khách (Quyết định 8, 18).
+- **In đúp tem/phiếu** khi mở nhiều tab hoặc bật tự in trên nhiều máy: một tab in nhờ Web Locks, danh sách đã in ở `localStorage`, nhắc chỉ bật tự in trên một máy (F8).
+- **Máy in giấy cuộn không có dao cắt:** tem in liền nhau, nhân viên xé tay theo đường gạch; bật "Cắt giấy giữa các tem" chỉ khi máy có dao cắt (F8).
+- **Số đơn dài hơn** (`Q7-261214-0042`): khó đọc qua điện thoại hơn, nhưng tại quầy vẫn gọi bằng số ngắn `0042`; số đầy đủ chỉ dùng tra cứu.
 - **Migration backfill** là phần rủi ro nhất của plan: viết thành SQL thuần, kiểm trên bản sao dữ liệu thật (Neon branch) trước khi áp dụng lên dev/prod, và chuẩn bị đường lui (migration chỉ thêm cột/bảng nên rollback = bỏ cột/bảng mới).
 - **Xung đột file với chuyển khoản thủ công:** cùng sửa `board.ts`, `public-view.ts`, `create-order.ts`, `OrderCard.vue`, `o/[token].vue`; các trường DTO chỉ cộng thêm nên chỉ là xung đột văn bản.
 
-## Quyết định (đã chốt 2026-12-14)
+## Quyết định (chốt 2026-12-14; bổ sung rev 8–12 ngày 2026-12-16)
 
 | # | Quyết định | Kết quả |
 |---|---|---|
 | 1 | Màn gọi số | Nhân viên đăng nhập; TV công khai để sau. |
-| 2 | Định dạng | Đầy đủ `YYMMDD-NNNN` (`261214-0042`, khóa tra cứu), số gọi `NNNN`. |
+| 2 | Định dạng | **Đổi ở rev 8 (2026-12-16, chủ quán yêu cầu mở cho nhiều chi nhánh):** đầy đủ `{MÃ_CỬA_HÀNG}-YYMMDD-NNNN` (`Q7-261214-0042`, khóa tra cứu, duy nhất trong tổ chức), số gọi `NNNN` giữ nguyên. Cửa hàng chưa nhập mã và đơn cấp trước khi có mã: `YYMMDD-NNNN` (rev 10). |
 | 3 | Hình thức lên màn gọi số | **Chỉ Mang đi** (sửa rev 5: bản trước có cả Tại bàn, mâu thuẫn với thông báo Phase 1 "Nhân viên đang mang món ra bàn" làm khách tại bàn chạy ra quầy). Hiện đơn Tại bàn kèm số bàn cần cài đặt riêng của quán, để giai đoạn sau. |
 | 4 | Số migration | **`0012`** = số đơn + khách (migration duy nhất của Giai đoạn 2). **Đổi 2026-12-16:** `0011` để lại cho chuyển khoản thủ công (`0011_manual_bank_transfer.sql` trên `feat/manual-bank-transfer`), để hai tính năng không đụng nhau. Xem ghi chú đổi số ở Nhật ký điều chỉnh. |
 | 5 | Đọc số bằng giọng nói | Có nút, mặc định tắt. |
@@ -173,9 +353,46 @@ Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước k
 | 8 | Dữ liệu cá nhân | **Lưu trong quán, không dùng cho mục đích thương mại.** Giữ dòng thông báo ở checkout (B4); không làm tiếp thị/xuất dữ liệu ra ngoài. Chủ quán chịu trách nhiệm nội dung thông báo; nên rà lại với quy định bảo vệ dữ liệu cá nhân hiện hành trước khi mở rộng sang mục đích khác. |
 | 9 | Ranh giới phase | Giai đoạn 2 như mục Goal; hồ sơ khách, sở thích, báo cáo, gợi ý là Giai đoạn 3. |
 | 10 | Kết nối đối tác giao hàng (GrabFood, ShopeeFood, shipper) | **Tạm hoãn, không nằm trong Giai đoạn 2** (chủ quán yêu cầu 2026-12-14). Thiết kế đã soạn được giữ ở [2026-12-14-delivery-partner-framework-DEFERRED.md](./2026-12-14-delivery-partner-framework-DEFERRED.md). |
-| 11 | Backfill `customer_name_search` cho đơn cũ | **Đề xuất mặc định (chưa được bạn xác nhận):** làm ngay trong migration bằng SQL `translate()` + test đối chiếu với `normalizeSearch`, để tìm tên hoạt động trên toàn bộ lịch sử. Phương án khác: script riêng sau migration (phức tạp vận hành hơn), hoặc chỉ áp dụng cho đơn mới (đơn cũ không tìm được theo tên). |
+| 11 | Chuẩn hóa tên để tìm kiếm (`customer_name_search`) | **Chốt rev 11:** app đang phát triển, không có dữ liệu thật cũ/mới nên không cần xử lý đơn cũ. Giữ nguyên câu backfill đã có trong `0012` (không sửa migration đã chạy; trên DB trống không làm gì) và test đối chiếu `name-search-backfill.test.ts`. **Tạo bộ dữ liệu mẫu chuẩn hóa** đi qua đúng hàm của app (phần G). |
+| 12 | Mã cửa hàng | **Chốt rev 10: không có mã mặc định, chủ quán tự nhập.** Mã 2–6 ký tự, chữ cái đầu, duy nhất trong tổ chức; bắt buộc khi tạo cửa hàng mới (onboarding). Cửa hàng đã có trước khi deploy để trống mã, nhập ở trang cài đặt; trước đó số đơn giữ `YYMMDD-NNNN`, số đã cấp không ghi lại. **Khóa từ đơn đầu tiên mang mã.** (Rev 8 đề xuất mặc định `CN01`, `CN02`, …, đã bỏ.) |
+| 13 | Mã doanh nghiệp trong số đơn | Không (rev 8). Lý do: tra cứu luôn trong phạm vi một tổ chức; mã toàn nền tảng cần cơ chế chống trùng khi tự đăng ký và làm số đơn dài thêm. |
+| 14 | Múi giờ theo cửa hàng, giờ chốt ngày | Để sau (rev 8): mọi quán ở Việt Nam; giờ chốt ngày chỉ làm khi chủ quán yêu cầu và không đổi định dạng số. |
+| 15 | Migration cho mã cửa hàng | Migration riêng `0013_store_codes_cup_progress.sql` (gộp thêm trạng thái từng ly) thay vì sửa `0012`, vì DB dev/test đã chạy `0012` (Drizzle không chạy lại migration đã ghi nhận). Production chạy `0012` + `0013` trong cùng một lần deploy. |
+| 16 | Luồng "Thêm chi nhánh" | **Chốt rev 11: không làm.** Chủ quán xem mỗi chi nhánh là một cửa hàng; không cần luồng thêm chi nhánh hay sao chép menu. Mã cửa hàng (phần E) vẫn giữ để số đơn phân biệt cửa hàng. (Rev 10 từng ghi "giai đoạn riêng có sao chép", đã bỏ.) |
+| 17 | Đơn vị tick của bếp | **Chốt rev 10: theo từng ly.** Mỗi ly có mã `0042-3` và ô tick riêng; lưu ly đã xong ở bảng `order_cup_progress` (F1). (Rev 9 đề xuất theo dòng món, đã bỏ.) |
+| 18 | Nội dung tem ly | **Chốt rev 10: không in tên khách, dùng số đơn.** Tem gồm số gọi, mã ly, `K/N`, tên món, tùy chọn, ghi chú món, nơi nhận, giờ, số đơn đầy đủ; **không** tên/SĐT/địa chỉ khách. |
+| 19 | Máy in tem | **Chốt rev 10: máy in giấy cuộn đang có** (58/80 mm), qua trình duyệt và Bluetooth ESC/POS; cắt giấy giữa các tem là tùy chọn. Không làm khổ tem dán 40×30/50×30 và TSPL. |
+| 20 | Tick ly đầu tiên của đơn mới | Đơn tự sang `PREPARING` (không cần bấm "Bắt đầu làm" trước). Tick ly cuối → `READY`; đơn 1 ly ghi hai sự kiện. Bỏ tick về `0/N` giữ `PREPARING`, không lùi về `NEW` (rev 12). |
 
 ## Nhật ký điều chỉnh
+
+**Rev 13 (2026-12-16): in lại tem.** Theo yêu cầu chủ quán: "bấm in lại nếu bếp lỡ làm rách tem, in cho từng món hoặc in tất cả". Thêm vào F8: nút "In lại tem" trên thẻ bếp và chi tiết đơn, bảng chọn ba mức (tất cả, theo món, theo ly), dòng "In lại HH:mm" trên tem, không bị chống in đúp chặn, không cần thay đổi DB hay API. Thêm test ở F9.
+
+**Rev 12 (2026-12-16): lưu ý kỹ thuật trước khi làm E, F, G.** Nguồn: `~/Downloads/l_u_k_thu_t_tri_n_khai_e_f_g_plan_rev_11.md`, đã đối chiếu với code.
+- **Test helper (E7):** helper dùng chung ghi thẳng DB nên không vỡ; sửa các test gọi API onboarding và helper e2e, dùng mã cố định thay vì ngẫu nhiên. Sửa lỗi plan: cửa hàng e2e tạo qua onboarding sẽ có mã.
+- **Sắp xếp ly (F2):** truy vấn hiện có đã `ORDER BY position`; thêm yêu cầu `expandCups` tự sắp theo `position`.
+- **Sự kiện trạng thái (F3):** tách lõi `transitionInTx` dùng chung với `changeOrderStatus`; đơn 1 ly ghi hai sự kiện (sửa ý "luôn từ `PREPARING`" của tài liệu nguồn); bỏ tick về `0/N` giữ `PREPARING`; thêm test tranh chấp với khách hủy.
+- **Chống in đúp (F8):** Web Locks + `localStorage` thay cho `sessionStorage` (mỗi tab có `sessionStorage` riêng nên không chống được); tự in đặt ở composable dùng chung chạy được trên màn bếp, không dựa vào tab đang mở; sửa luôn lỗi có sẵn: tự in phiếu bếp bỏ sót đơn mới khi không ở tab "Mới".
+- **Tìm số đơn không mã (E5):** xác nhận code hiện so cả chuỗi; ghi rõ cách đổi sang khớp `(store_id, order_date, daily_number)` và xử lý ngày không hợp lệ.
+- **Seed (G2):** cả bộ trong một transaction, có advisory lock, kiểm key trước khi cấp số. Ghi chú: rollback không làm nhảy số (khác nhận định của tài liệu nguồn).
+
+**Rev 11 (2026-12-16): chốt Quyết định 11 và 16.**
+- **11:** không có dữ liệu thật nên không cần xử lý đơn cũ. Giữ backfill trong `0012` như hiện tại. Thêm phần G: service + script tạo dữ liệu mẫu chuẩn hóa (tên có dấu/NFD/Đ/hoa/thừa khoảng trắng, SĐT nhiều cách nhập), chỉ chạy trên branch test/development.
+- **16:** bỏ mục "Giai đoạn riêng: Thêm chi nhánh". Mỗi chi nhánh là một cửa hàng; sửa E3 và Quyết định 12 cho khớp.
+
+**Rev 10 (2026-12-16): chốt Quyết định 12, 16–19.**
+- **12:** bỏ mã mặc định `CN01`. Chủ quán tự nhập; `stores.code` cho phép `NULL`; không ghi lại số đơn cũ; CHECK nhận cả hai dạng; unique toàn tổ chức chỉ cho số có mã; khóa `FOR SHARE`/`FOR UPDATE` giữa cấp số và đổi mã (E1–E7).
+- **16:** "Thêm chi nhánh" là giai đoạn riêng có sao chép (mục mới).
+- **17:** tick theo từng ly. "Mã món `NNNN-L`" đổi thành "mã ly `NNNN-K`"; thay cột `order_items.done_at` bằng bảng `order_cup_progress`, không backfill; route đổi thành `/cups/:cupNo`; migration đổi tên `0013_store_codes_cup_progress.sql` (F1–F9).
+- **18:** tem không in tên khách, thêm số đơn đầy đủ (F7).
+- **19:** in tem trên máy in giấy cuộn đang có; bỏ khổ 40×30/50×30 và TSPL (F8).
+
+**Rev 9 (2026-12-16): mã từng món, tem ly, bếp tick từng món.** Theo yêu cầu chủ quán: "thêm mã cho từng món của đơn, mã đó dùng để in tem luôn, trạng thái bếp có thể tick done từng món hoặc tick done cho cả đơn để phục vụ biết để đưa đơn cho khách". Thêm phần F, dòng "Mã món" và "Tem ly" ở Định dạng số đơn, Quyết định 17–20, Rủi ro; gộp migration với phần E thành `0013_store_codes_item_progress.sql`. Hiện trạng trước rev 9: `order_items` chỉ có `id` UUID và `position`; bếp chỉ chuyển trạng thái cả đơn; phiếu in một phiếu cho cả đơn; không có tem.
+
+**Rev 8 (2026-12-16): mở cho nhiều chi nhánh.** Nguồn: `~/Downloads/CoffeeFlow_MultiStore_Identifier_Design.md`, đã đối chiếu với code.
+- **Áp dụng:** mã cửa hàng trong số đơn (Goal, Định dạng, Architecture, phần E mới, Quyết định 2, 12, 15, Rủi ro).
+- **Đã đáp ứng sẵn, không cần làm:** UUID làm khóa chính; bộ đếm theo (cửa hàng, ngày) cấp trong transaction; `UNIQUE (store, ngày, số)` và `UNIQUE (store, order_number)`; tối thiểu 4 chữ số, không trần; một số đơn duy nhất, số gọi suy ra từ cùng bộ đếm; không tự hoàn tất đơn READY; FK ghép org/store; push sau khi commit; khách theo tổ chức, SĐT không bắt buộc, đơn vãng lai; mã thanh toán ngẫu nhiên riêng từng lần thanh toán; tracking token 32 byte lưu hash, có rate limit; snapshot tên/giá món; kiểm tra quyền theo cửa hàng.
+- **Không áp dụng / để sau:** mã doanh nghiệp (Quyết định 13), múi giờ và giờ chốt ngày (Quyết định 14), các mục còn lại ghi ở "Ngoài phạm vi". Đề xuất viết cho stack ASP.NET/React/SignalR nên chỉ lấy nguyên tắc và cấu trúc dữ liệu.
 
 **Đổi số migration 0011 → 0012 (2026-12-16, theo yêu cầu):** đổi tên `drizzle/0011_order_number_customers.sql` → `0012_…`, `meta/0011_snapshot.json` → `0012_snapshot.json`, journal `idx` 11 → 12 và `tag` mới; **giữ nguyên `when` (`1797240941394`)** và nội dung SQL (cùng hash), nên DB đã chạy migration không chạy lại. `when` của Phase 2 đã muộn hơn `0011_manual_bank_transfer` (`1796963542561`), đúng thứ tự 0011 → 0012. `drizzle-kit check` sạch, `generate` báo không có thay đổi.
 - **Khi merge nhánh chuyển khoản thủ công vào cùng nhánh:** journal giữ cả hai mục (idx 11 = manual, idx 12 = Phase 2); sinh lại `meta/0012_snapshot.json` để `prevId` trỏ vào snapshot `0011` của manual và chứa cả cột của manual (cách nhanh: lấy snapshot `0011` của manual, áp thay đổi Phase 2 bằng `drizzle-kit generate` trên nhánh đã merge rồi bỏ file SQL thừa, hoặc chép tay phần bảng/cột); chạy `drizzle-kit check` và `generate` (phải báo không có thay đổi).
@@ -202,4 +419,4 @@ Nguồn: `~/Downloads/xu_t_i_u_ch_nh_b_sung_plan_giai_o_n_2.md` (đề xuất đ
 | 2.2 | Badge `ĐÃ HỦY · {Khách hủy / Khách sửa đơn / Quán hủy / Tự hủy quá hạn}` cạnh số đơn; suy ra từ sự kiện hủy, thêm `intent` khi khách hủy để phân biệt "Sửa đơn" | A11, A12, B5, B7, D |
 | 2.3 | Giữ tên/SĐT khi "Sửa đơn" và gắn đúng khách: đã có sẵn nhờ `clearAfterSuccess`, chỉ thêm test | D (nuxt + `edit-order-customer.test.ts` + e2e) |
 
-**Tạm hoãn (rev 6, theo yêu cầu 2026-12-14):** toàn bộ khung kết nối đối tác giao hàng (cũ là phần E, kèm Quyết định 10–13) đã **gỡ khỏi plan này** và chuyển sang `2026-12-14-delivery-partner-framework-DEFERRED.md`. Hai lỗi 3.1 (`verifyWebhook` của stub) và 3.2 (vòng đời PII của sự kiện thô) vì thế không còn thuộc Giai đoạn 2; cả hai đã được sửa sẵn trong file hoãn. Mục lục các phần còn lại: A, B, C, D (Test). Migration Giai đoạn 2 chỉ còn `0011`.
+**Tạm hoãn (rev 6, theo yêu cầu 2026-12-14):** toàn bộ khung kết nối đối tác giao hàng (cũ là phần E, kèm Quyết định 10–13) đã **gỡ khỏi plan này** và chuyển sang `2026-12-14-delivery-partner-framework-DEFERRED.md`. Hai lỗi 3.1 (`verifyWebhook` của stub) và 3.2 (vòng đời PII của sự kiện thô) vì thế không còn thuộc Giai đoạn 2; cả hai đã được sửa sẵn trong file hoãn. Mục lục các phần còn lại: A, B, C, D (Test). Migration Giai đoạn 2 khi đó chỉ còn một (`0011`, sau đổi thành `0012`; rev 8 thêm `0013`).
