@@ -8,9 +8,9 @@ afterAll(async () => {
   await closeDb()
 })
 
-// Migration 0011 backfills customer_name_search in SQL; new orders fill it with customerNameSearch() in JS.
+// Migration 0012 backfills customer_name_search in SQL; new orders fill it with customerNameSearch() in JS.
 // Both must agree, or old orders would not be found by name. This runs the migration's own expression.
-const MIGRATION = readFileSync(new URL('../../drizzle/0011_order_number_customers.sql', import.meta.url), 'utf8')
+const MIGRATION = readFileSync(new URL('../../drizzle/0012_order_number_customers.sql', import.meta.url), 'utf8')
 const backfill = MIGRATION.match(/SET "customer_name_search" = ([\s\S]+?)\nWHERE "customer_name" IS NOT NULL/)?.[1]
 
 const NAMES: (string | null)[] = [
@@ -28,7 +28,7 @@ const NAMES: (string | null)[] = [
   null,
 ]
 
-describe('customer_name_search backfill (migration 0011)', () => {
+describe('customer_name_search backfill (migration 0012)', () => {
   it('is found in the migration', () => {
     expect(backfill).toContain('"customer_name"')
   })

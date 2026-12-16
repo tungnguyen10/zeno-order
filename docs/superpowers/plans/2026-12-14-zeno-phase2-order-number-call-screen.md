@@ -12,7 +12,7 @@
 - **Giai đoạn 2 (plan này):** cấp số, gắn khách, tìm lịch sử, thẻ khách trong chi tiết đơn, màn gọi số.
 - **Giai đoạn 3 (chưa làm, chỉ nêu hướng ở cuối):** trang khách hàng, món/ tùy chọn hay gọi, báo cáo khách mới/quay lại, gợi ý khi khách quay lại.
 
-**Architecture:** Một migration (`0011`), không đụng code payments (chỉ đổi cách hiển thị mã đơn).
+**Architecture:** Một migration (`0012`), không đụng code payments (chỉ đổi cách hiển thị mã đơn).
 - **Số đơn** cấp trong **cùng transaction tạo đơn** bằng bảng đếm theo `(store_id, ngày VN)`: `INSERT … ON CONFLICT DO UPDATE SET last_number = last_number + 1 RETURNING` khóa dòng đếm nên không trùng số; transaction lỗi thì rollback cả số.
 - **`order_number` (text, duy nhất theo quán) là khóa tra cứu mới** vì đã có ngày trong số. `public_code` giữ nguyên cho guest token, link, thanh toán, đối soát.
 - **Khách** là bảng `customers` theo **tổ chức** (khóa `org_id` + SĐT chuẩn hóa), được upsert trong transaction tạo đơn; `orders.customer_id` trỏ tới. Thống kê **tính từ bảng đơn lúc đọc**, không lưu bộ đếm (tránh sai lệch khi hủy/hoàn tiền).
@@ -20,7 +20,7 @@
 
 **Tech Stack:** như Giai đoạn 1.
 
-**Tham chiếu:** [Giai đoạn 1](./2026-12-11-zeno-phase1-kitchen-flow.md) · [Chuyển khoản thủ công](./2026-12-10-manual-bank-transfer.md) (cùng tranh số migration: plan đó đang ghi `0011`, sẽ phải đổi thành `0012` khi đến lượt) · quy tắc PII trong [V1 plan §bảo mật](../../ZENO_MINI_ORDER_V1_IMPLEMENTATION_PLAN.md) (`customer_phone` chỉ staff cùng store xem; không lộ PII trong log/analytics/response public).
+**Tham chiếu:** [Giai đoạn 1](./2026-12-11-zeno-phase1-kitchen-flow.md) · [Chuyển khoản thủ công](./2026-12-10-manual-bank-transfer.md) (plan đó giữ migration `0011`; Giai đoạn 2 dùng `0012`) · quy tắc PII trong [V1 plan §bảo mật](../../ZENO_MINI_ORDER_V1_IMPLEMENTATION_PLAN.md) (`customer_phone` chỉ staff cùng store xem; không lộ PII trong log/analytics/response public).
 
 ## Định dạng số đơn
 
@@ -46,7 +46,7 @@ Giữ nguyên ràng buộc Giai đoạn 1 (mobile-first 360px, control ≥ 44px,
 
 ## A. Dữ liệu và server
 
-- [x] **A1. Migration `0011_order_number_customers.sql`** (sinh bằng `drizzle-kit generate`; schema trong `server/db/schema/ordering.ts`, bảng `customers` trong file mới `server/db/schema/customers.ts`)
+- [x] **A1. Migration `0012_order_number_customers.sql`** (sinh bằng `drizzle-kit generate`; schema trong `server/db/schema/ordering.ts`, bảng `customers` trong file mới `server/db/schema/customers.ts`)
   - `customers`: `id uuid pk`, `org_id`, `phone text not null` (dạng `0xxxxxxxxx` từ `normalizeVnPhone`), `name text null` (tên gần nhất khách nhập), `first_order_at timestamptz`, `timestamps`; `UNIQUE (org_id, phone)`, `UNIQUE (org_id, id)` (cho FK ghép), FK `org_id` → organizations `ON DELETE CASCADE`.
   - `store_daily_counters`: `org_id`, `store_id`, `order_date date`, `last_number integer not null`, PK `(store_id, order_date)`, FK `(org_id, store_id)` → `stores` `ON DELETE CASCADE`.
   - `orders` thêm: `order_date date`, `daily_number integer`, `order_number text`, `customer_id uuid null`.
@@ -124,7 +124,7 @@ Giữ nguyên ràng buộc Giai đoạn 1 (mobile-first 360px, control ≥ 44px,
 
 *Đã làm mục D (2026-12-15).* Kết quả: lint, typecheck sạch; unit + Nuxt 1653/1653; integration 608/608; API 448/448; hardening 73/73 (sau khi build lại production); E2E 140/140 trên mobile-chrome và desktop-chrome (WebKit chưa cài nên chưa chạy mobile-safari). Ghi chú:
 - Spec mới `tests/e2e/call-screen.spec.ts`: số đi từ "Đang làm" sang "Mời nhận món", gọi lại từ trang Đơn hàng (màn gọi số ở tab khác đọc số lần hai), "Khách đã nhận" thì số biến mất; thẻ chờ 12 phút có "Chờ lâu" (dùng sự kiện READY lùi giờ thay cho đồng hồ giả); khách "Sửa đơn" rồi đặt lại giữ tên/SĐT, tìm "5678" và "van hung" ra cả 3 đơn, badge `ĐÃ HỦY · Khách sửa đơn`, thẻ khách "Khách quen" với "2 đơn".
-- Test thêm: SQL backfill `customer_name_search` của migration 0011 khớp `customerNameSearch()` trên tên mẫu (NFC/NFD, hoa, Đ, khoảng trắng, rỗng, NULL); "Sửa đơn" rồi đặt lại cùng một khách (2.3); giỏ hàng giữ thông tin khách sau khi đặt; `FORBIDDEN_PUBLIC_KEYS` thêm `customerId`/`customerNameSearch`.
+- Test thêm: SQL backfill `customer_name_search` của migration 0012 khớp `customerNameSearch()` trên tên mẫu (NFC/NFD, hoa, Đ, khoảng trắng, rỗng, NULL); "Sửa đơn" rồi đặt lại cùng một khách (2.3); giỏ hàng giữ thông tin khách sau khi đặt; `FORBIDDEN_PUBLIC_KEYS` thêm `customerId`/`customerNameSearch`.
 - Sửa spec cũ: tiêu đề tab "🔔 0001 đã xong"; nút "Gán vào đơn <số đơn>" ở đối soát; ô "Khu vực giao" là `button` (lỗi có sẵn từ `2c01d6d`, không do Giai đoạn 2); toast tìm theo `exact` để không trùng vùng `aria-live`.
 
 ## Hướng Giai đoạn 3 (chưa làm, không nằm trong plan này)
@@ -137,7 +137,7 @@ Trang `/app/customers` (danh sách, hồ sơ); **sở thích suy ra từ `order_
 
 Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước khi sang bước sau; chỉ commit khi được yêu cầu.
 
-1. **Số đơn + khách: A1 → A5** (migration `0011` có backfill, cấp số, upsert khách, create-order, DTO) cùng unit/integration test; **thử backfill trên Neon branch có dữ liệu cũ** trước khi áp dụng lên DB dev.
+1. **Số đơn + khách: A1 → A5** (migration `0012` có backfill, cấp số, upsert khách, create-order, DTO) cùng unit/integration test; **thử backfill trên Neon branch có dữ liệu cũ** trước khi áp dụng lên DB dev.
 2. **Hiển thị và tra cứu: B1–B3, B5–B7 + A6–A7, A11–A12** (số trên thẻ/phiếu/trang khách, tìm lịch sử, thẻ khách, nhãn "ai hủy" kèm `intent` khi khách hủy).
    - *Đã làm (2026-12-15).* Ghi chú khi làm: `OrderCard` hiện **số gọi** khi đơn còn mở và **số đầy đủ** khi đơn đã hoàn tất/hủy (tab "Khác"); `TicketOrder.dailyNumber` tùy chọn (thiếu thì phiếu in mã tra cứu); thông báo "khách đã hủy" ở bếp dùng số gọi (`GuestCancelNotice.dailyNumber`); đối soát (`OrderBrief`, `RefundDueOrder`, `OverdueOrder`) thêm `orderNumber`; nút gọi `tel:` giữ ở khối liên hệ của chi tiết đơn, thẻ khách chỉ hiện số liệu; e2e spec đã sửa theo cách hiển thị mới nhưng chưa chạy (bước D).
 3. **Màn gọi số: A8–A10 + C** (gồm C5 thao tác của nhân viên).
@@ -166,7 +166,7 @@ Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước k
 | 1 | Màn gọi số | Nhân viên đăng nhập; TV công khai để sau. |
 | 2 | Định dạng | Đầy đủ `YYMMDD-NNNN` (`261214-0042`, khóa tra cứu), số gọi `NNNN`. |
 | 3 | Hình thức lên màn gọi số | **Chỉ Mang đi** (sửa rev 5: bản trước có cả Tại bàn, mâu thuẫn với thông báo Phase 1 "Nhân viên đang mang món ra bàn" làm khách tại bàn chạy ra quầy). Hiện đơn Tại bàn kèm số bàn cần cài đặt riêng của quán, để giai đoạn sau. |
-| 4 | Số migration | **`0011`** = số đơn + khách (migration duy nhất của Giai đoạn 2). Chuyển khoản thủ công (đang ghi `0011`) sẽ lấy `0012` khi đến lượt; khi đó sửa plan/spec đó và ghi chú "`0012` cho số thứ tự trong ngày" ở plan Giai đoạn 1 (ghi chú đó giờ đã lỗi thời). |
+| 4 | Số migration | **`0012`** = số đơn + khách (migration duy nhất của Giai đoạn 2). **Đổi 2026-12-16:** `0011` để lại cho chuyển khoản thủ công (`0011_manual_bank_transfer.sql` trên `feat/manual-bank-transfer`), để hai tính năng không đụng nhau. Xem ghi chú đổi số ở Nhật ký điều chỉnh. |
 | 5 | Đọc số bằng giọng nói | Có nút, mặc định tắt. |
 | 6 | Backfill đơn cũ | Có; thử trên bản sao dữ liệu trước. |
 | 7 | Phạm vi khách hàng | Theo tổ chức; nhân viên một quán chỉ thấy số liệu quán đó. |
@@ -176,6 +176,11 @@ Mỗi bước là một PR/nhóm commit nhỏ, có test và gate xanh trước k
 | 11 | Backfill `customer_name_search` cho đơn cũ | **Đề xuất mặc định (chưa được bạn xác nhận):** làm ngay trong migration bằng SQL `translate()` + test đối chiếu với `normalizeSearch`, để tìm tên hoạt động trên toàn bộ lịch sử. Phương án khác: script riêng sau migration (phức tạp vận hành hơn), hoặc chỉ áp dụng cho đơn mới (đơn cũ không tìm được theo tên). |
 
 ## Nhật ký điều chỉnh
+
+**Đổi số migration 0011 → 0012 (2026-12-16, theo yêu cầu):** đổi tên `drizzle/0011_order_number_customers.sql` → `0012_…`, `meta/0011_snapshot.json` → `0012_snapshot.json`, journal `idx` 11 → 12 và `tag` mới; **giữ nguyên `when` (`1797240941394`)** và nội dung SQL (cùng hash), nên DB đã chạy migration không chạy lại. `when` của Phase 2 đã muộn hơn `0011_manual_bank_transfer` (`1796963542561`), đúng thứ tự 0011 → 0012. `drizzle-kit check` sạch, `generate` báo không có thay đổi.
+- **Khi merge nhánh chuyển khoản thủ công vào cùng nhánh:** journal giữ cả hai mục (idx 11 = manual, idx 12 = Phase 2); sinh lại `meta/0012_snapshot.json` để `prevId` trỏ vào snapshot `0011` của manual và chứa cả cột của manual (cách nhanh: lấy snapshot `0011` của manual, áp thay đổi Phase 2 bằng `drizzle-kit generate` trên nhánh đã merge rồi bỏ file SQL thừa, hoặc chép tay phần bảng/cột); chạy `drizzle-kit check` và `generate` (phải báo không có thay đổi).
+- **Nếu Phase 2 lên production trước manual:** Drizzle bỏ qua migration có `when` nhỏ hơn migration cuối đã chạy, nên khi đó phải nâng `when` của `0011_manual_bank_transfer` lên sau `1797240941394` (và đổi số manual thành `0013` cho đúng thứ tự).
+
 
 Nguồn: `~/Downloads/xu_t_i_u_ch_nh_b_sung_plan_giai_o_n_2.md` (đề xuất điều chỉnh), đã đối chiếu với code và plan; ngày 2026-12-14.
 
