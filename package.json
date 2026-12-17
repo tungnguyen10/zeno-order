@@ -19,6 +19,7 @@
     "test:api": "(test ! -f drizzle/meta/_journal.json || ENV_FILE=.env.test drizzle-kit migrate) && vitest run --project api",
     "test:e2e": "playwright test",
     "db:seed": "tsx --tsconfig .nuxt/tsconfig.server.json scripts/seed-catalog.ts",
+    "db:seed:orders": "tsx --tsconfig .nuxt/tsconfig.server.json scripts/seed-orders.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:migrate:proxied": "node scripts/migrate-proxied.mjs",
