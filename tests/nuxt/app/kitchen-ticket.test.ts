@@ -1,9 +1,10 @@
 import { renderSuspended } from '@nuxt/test-utils/runtime'
-import { fireEvent, screen } from '@testing-library/vue'
+import { fireEvent, screen, within } from '@testing-library/vue'
 import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '#shared/types/orders'
 import { withCups } from '../../support/board-fixtures'
 import KitchenTicket from '~/components/app/KitchenTicket.vue'
+import { applyCupDone } from '~/utils/order-board'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
@@ -31,18 +32,18 @@ describe('KitchenTicket', () => {
     expect(screen.getByText('Ghi chú đơn: Khách dị ứng đậu phộng')).toBeTruthy()
   })
 
-  it('offers start and finish-now for a new order, and emits the chosen step', async () => {
+  it('offers start and finish-whole for a new order, and emits the chosen step', async () => {
     const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
     await fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu làm' }))
-    await fireEvent.click(screen.getByRole('button', { name: 'Xong luôn' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Xong cả đơn' }))
     expect(emitted().advance).toEqual([['PREPARING'], ['READY']])
   })
 
-  it('offers only "Đã xong" for an order in progress and labels it', async () => {
+  it('offers only "Xong cả đơn" for an order in progress and labels it', async () => {
     const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW } })
     expect(screen.getByText('Đang làm')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Bắt đầu làm' })).toBeNull()
-    await fireEvent.click(screen.getByRole('button', { name: 'Đã xong' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Xong cả đơn' }))
     expect(emitted().advance).toEqual([['READY']])
   })
 
@@ -59,13 +60,18 @@ describe('KitchenTicket', () => {
   it('disables both buttons while the order is being updated', async () => {
     await renderSuspended(KitchenTicket, { props: { order: order(), busy: true, now: NOW } })
     expect((screen.getByRole('button', { name: /Bắt đầu làm/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Xong luôn' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(true)
+    // Cups wait too: the order is about to change under them.
+    for (const cup of screen.getAllByRole('checkbox')) expect((cup as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('shows the delivery ward for delivery orders and no buttons for orders already ready', async () => {
     await renderSuspended(KitchenTicket, { props: { order: order({ status: 'READY', fulfillmentType: 'DELIVERY', tableName: null, deliveryWardName: 'Bến Nghé', deliveryZoneName: 'Quận 1' }), now: NOW } })
     expect(screen.getByText('Giao hàng · Bến Nghé')).toBeTruthy()
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+    // Its cups still show, all done, but cannot be unticked from here.
+    const cups = screen.getAllByRole('checkbox') as HTMLButtonElement[]
+    expect(cups.every(cup => cup.getAttribute('aria-checked') === 'true' && cup.disabled)).toBe(true)
   })
 
   it('shows the flags next to the place so the cook sees them before starting', async () => {
@@ -77,5 +83,71 @@ describe('KitchenTicket', () => {
   it('has no flag list for an ordinary order', async () => {
     await renderSuspended(KitchenTicket, { props: { order: order({ flags: [] }), now: NOW } })
     expect(screen.queryByRole('list', { name: 'Cần chú ý' })).toBeNull()
+  })
+})
+
+describe('KitchenTicket cups', () => {
+  const cupState = () => screen.getAllByRole('checkbox').map(cup => [cup.getAttribute('aria-label'), cup.getAttribute('aria-checked')])
+
+  it('gives every cup its own box, numbered across the order, with a name that says the code, dish and state', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    expect(cupState()).toEqual([
+      ['Ly 0042-1, Trà đào, chưa xong', 'false'],
+      ['Ly 0042-2, Trà đào, chưa xong', 'false'],
+      ['Ly 0042-3, Bánh mì, chưa xong', 'false'],
+      ['Ly 0042-4, Cà phê sữa, chưa xong', 'false'],
+      ['Ly 0042-5, Sinh tố bơ, chưa xong', 'false'],
+      ['Ly 0042-6, Sinh tố bơ, chưa xong', 'false'],
+      ['Ly 0042-7, Sinh tố bơ, chưa xong', 'false'],
+    ])
+    expect(screen.getByTestId('ticket-cups').textContent).toBe('0/7 ly xong')
+    // Several cups: boxes showing the cup number, grouped under the dish.
+    const peach = within(screen.getByRole('group', { name: 'Các ly Trà đào' })).getAllByRole('checkbox')
+    expect(peach.map(cup => cup.textContent?.trim())).toEqual(['1', '2'])
+  })
+
+  it('makes the whole line the box when the line has a single cup', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    const bread = screen.getByRole('checkbox', { name: 'Ly 0042-3, Bánh mì, chưa xong' })
+    expect(bread.textContent).toContain('Bánh mì')
+    expect(screen.queryByRole('group', { name: 'Các ly Bánh mì' })).toBeNull()
+  })
+
+  it('asks to tick an open cup and to untick a done one', async () => {
+    const done = applyCupDone(order({ status: 'PREPARING' }), 1, true)
+    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: done, now: NOW } })
+    expect(screen.getByTestId('ticket-cups').textContent).toBe('1/7 ly xong')
+    const first = screen.getByRole('checkbox', { name: 'Ly 0042-1, Trà đào, đã xong' })
+    expect(first.getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(first)
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Ly 0042-2, Trà đào, chưa xong' }))
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Bánh mì/ }))
+    expect(emitted().tickCup).toEqual([[1, false], [2, true], [3, true]])
+  })
+
+  it('marks a done cup with a tick and a strike-through, not colour alone', async () => {
+    const done = applyCupDone(order({ status: 'PREPARING' }), 1, true)
+    await renderSuspended(KitchenTicket, { props: { order: done, now: NOW } })
+    const first = screen.getByRole('checkbox', { name: /0042-1/ })
+    expect(first.querySelector('.line-through')).toBeTruthy()
+    expect(first.querySelector('[class*="i-lucide-check"], .iconify')).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /0042-2/ }).querySelector('.line-through')).toBeNull()
+  })
+
+  it('passes a second tap on a cup still waiting for the server along, and holds the order buttons meanwhile', async () => {
+    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW, busyCups: new Set(['o1#2']) } })
+    const pending = screen.getByRole('checkbox', { name: /0042-2/ })
+    expect(pending.getAttribute('aria-busy')).toBe('true')
+    // The board queues it (last tap wins), so a mistaken tick can be undone at once.
+    await fireEvent.click(pending)
+    await fireEvent.click(screen.getByRole('checkbox', { name: /0042-1/ }))
+    expect(emitted().tickCup).toEqual([[2, true], [1, true]])
+    expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Bắt đầu làm' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('keeps the order buttons usable when the pending cup belongs to another order', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW, busyCups: new Set(['other#1']) } })
+    expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

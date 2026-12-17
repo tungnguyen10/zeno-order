@@ -6,8 +6,9 @@ import {
   FULFILLMENT_LABELS, PAYMENT_STATUS_LABELS, STATUS_LABELS,
   advanceTargets, canCancelOrder, canMarkCashPaid, transitionLabel,
 } from '#shared/order-flow'
-import { shortOrderNumber } from '#shared/order-number'
+import { cupCode, shortOrderNumber } from '#shared/order-number'
 import type { OrderDetailResponse } from '#shared/types/orders'
+import { cupProgressLabel } from '~/utils/kitchen'
 
 const props = defineProps<{ storeId: string, orderId: string | null, role: 'OWNER' | 'STAFF' }>()
 const emit = defineEmits<{ close: [], changed: [] }>()
@@ -90,6 +91,8 @@ const targets = computed(() => (order.value ? advanceTargets(order.value) : []))
 const cancellable = computed(() => !!order.value && canCancelOrder(order.value, props.role))
 const needsOwnerToCancel = computed(() => !!order.value && !cancellable.value && canCancelOrder(order.value, 'OWNER'))
 const canPay = computed(() => !!order.value && canMarkCashPaid(order.value))
+// Ly chỉ có nghĩa khi đơn đã vào bếp: đơn chờ chuyển khoản hay đã hủy thì không liệt kê.
+const showCups = computed(() => !!order.value && order.value.status !== 'AWAITING_PAYMENT' && order.value.status !== 'CANCELLED')
 
 const advance = (status: OrderStatus) => run('advance', () =>
   api(`${base.value}/status`, { method: 'PATCH', body: { expectedStatus: order.value!.status, nextStatus: status } }))
@@ -143,6 +146,7 @@ async function printTicket() {
           <ZBadge :status="order.status === 'CANCELLED' ? 'error' : 'info'">{{ STATUS_LABELS[order.status] }}</ZBadge>
           <ZBadge :status="paymentTone(order.paymentStatus)">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>
           <ZBadge v-if="order.latePayment" status="warning">Chuyển muộn</ZBadge>
+          <span v-if="order.status === 'PREPARING' && order.cupsTotal > 0" class="text-sm font-medium text-default" data-testid="detail-cups">{{ cupProgressLabel(order) }}</span>
           <span class="text-sm text-muted">{{ FULFILLMENT_LABELS[order.fulfillmentType] }}<template v-if="order.tableName"> · {{ order.tableName }}</template> · {{ formatDateTime(order.createdAt) }}</span>
         </div>
 
@@ -171,6 +175,19 @@ async function printTicket() {
                 <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
                 <span v-if="item.options.length" class="block text-[13px] text-muted">{{ item.options.join(', ') }}</span>
                 <span v-if="item.note" class="block text-[13px] text-muted">Ghi chú: {{ item.note }}</span>
+                <ul v-if="showCups && item.cups.length" class="mt-1 flex flex-wrap gap-1.5" :aria-label="`Ly ${item.name}`">
+                  <li
+                    v-for="cup in item.cups"
+                    :key="cup.cupNo"
+                    class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs"
+                    :class="cup.done ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200' : 'bg-(--zeno-surface-inset) text-default'"
+                    :data-testid="`detail-cup-${cup.cupNo}`"
+                  >
+                    <UIcon :name="cup.done ? 'i-lucide-check' : 'i-lucide-circle-dashed'" class="size-3.5" aria-hidden="true" />
+                    {{ cupCode(order.dailyNumber, cup.cupNo) }}
+                    <span class="sr-only">{{ cup.done ? 'đã xong' : 'chưa xong' }}</span>
+                  </li>
+                </ul>
               </span>
               <span class="shrink-0 font-mono text-sm">{{ formatVnd(item.lineTotalVnd) }}</span>
             </li>

@@ -56,8 +56,28 @@ describe('kitchen page', { timeout: 30_000 }, () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu làm' }))
     await waitFor(() => expect(screen.getByText('Đang làm')).toBeTruthy())
     expect(mocks.server.patches).toEqual([{ id: 'a', body: { expectedStatus: 'NEW', nextStatus: 'PREPARING' } }])
-    await fireEvent.click(screen.getByRole('button', { name: 'Đã xong' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Xong cả đơn' }))
     await waitFor(() => expect(screen.getByText('Bếp đang trống')).toBeTruthy())
+  })
+
+  it('ticks cups one by one: progress and "Cần làm" follow, and the last cup finishes the order', async () => {
+    mocks.server = fakeBoardServer([order('a', 'NEW', 2)])
+    await renderSuspended(KitchenPage)
+    expect(await screen.findByText('0/2 ly xong')).toBeTruthy()
+    expect(screen.getByText('2 phần')).toBeTruthy()
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Ly 0042-1, Trà đào, chưa xong' }))
+    await waitFor(() => expect(screen.getByText('1/2 ly xong')).toBeTruthy())
+    expect(screen.getByRole('checkbox', { name: 'Ly 0042-1, Trà đào, đã xong' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('1 phần')).toBeTruthy()
+    // The first tick started the order.
+    await waitFor(() => expect(screen.getByText('Đang làm')).toBeTruthy())
+    expect(mocks.server.statusOf('a')).toBe('PREPARING')
+
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Ly 0042-2, Trà đào, chưa xong' }))
+    await waitFor(() => expect(screen.getByText('Bếp đang trống')).toBeTruthy())
+    expect(mocks.server.statusOf('a')).toBe('READY')
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đơn 0042 đã xong' }))
   })
 
   it('offers the sold-out sheet and the sound toggle', async () => {

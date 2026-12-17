@@ -1,14 +1,14 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { BoardOrder } from '#shared/types/orders'
 import { withCups } from '../../support/board-fixtures'
 import { useKitchenQueue } from '~/composables/useKitchenQueue'
 import { fakeBoardServer } from '../../support/kitchen-server'
 
-const { server } = vi.hoisted(() => ({ server: { current: null as null | ReturnType<typeof import('../../support/kitchen-server').fakeBoardServer> } }))
+const { server, toastAdd } = vi.hoisted(() => ({ server: { current: null as null | ReturnType<typeof import('../../support/kitchen-server').fakeBoardServer> }, toastAdd: vi.fn() }))
 mockNuxtImport('useApi', () => () => (...args: [string, never]) => server.current!.api(...args))
-mockNuxtImport('useToast', () => () => ({ add: vi.fn() }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
 const order = (id: string, status: BoardOrder['status'], minutesAgo: number): BoardOrder => withCups({
   id, publicCode: id.toUpperCase(), orderNumber: '261214-0042', dailyNumber: 42, status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID', latePayment: false,
@@ -17,6 +17,7 @@ const order = (id: string, status: BoardOrder['status'], minutesAgo: number): Bo
 })
 
 beforeEach(() => {
+  toastAdd.mockReset()
   server.current = fakeBoardServer([order('a', 'NEW', 8), order('b', 'PREPARING', 12), order('c', 'NEW', 3), order('d', 'READY', 20)])
 })
 
@@ -87,5 +88,186 @@ describe('useKitchenQueue', () => {
     await kitchen.reload()
     expect(kitchen.orders.value).toEqual([])
     expect(kitchen.lastUpdated.value).toBeNull()
+  })
+})
+
+describe('useKitchenQueue cup ticks', () => {
+  // "2× Trà đào, 1× Bạc xỉu": cups 1–2 and 3.
+  const cupOrder = (id: string, status: BoardOrder['status'], minutesAgo: number): BoardOrder => {
+    const { cupsDone: _done, cupsTotal: _total, ...base } = order(id, status, minutesAgo)
+    return withCups({
+      ...base,
+      items: [
+        { id: `${id}-1`, name: 'Trà đào', qty: 2, options: [], note: null, unitPriceVnd: 5000, lineTotalVnd: 10_000 },
+        { id: `${id}-2`, name: 'Bạc xỉu', qty: 1, options: [], note: null, unitPriceVnd: 5000, lineTotalVnd: 5000 },
+      ],
+    })
+  }
+  const cups = (o: BoardOrder | undefined) => o?.items.flatMap(item => item.cups.filter(cup => cup.done).map(cup => cup.cupNo))
+  const find = (kitchen: ReturnType<typeof useKitchenQueue>, id: string) => kitchen.orders.value.find(o => o.id === id)
+
+  beforeEach(() => {
+    server.current = fakeBoardServer([cupOrder('n', 'NEW', 5), cupOrder('p', 'PREPARING', 9)])
+  })
+
+  it('ticks a cup straight away, and the first tick of a new order starts it without the card leaving the queue', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const release = server.current!.holdCupPatches()
+    const pending = kitchen.tickCup(find(kitchen, 'n')!, 2, true)
+    // Optimistic: the box is ticked and the progress counts it before the server answers.
+    expect(cups(find(kitchen, 'n'))).toEqual([2])
+    expect(find(kitchen, 'n')?.cupsDone).toBe(1)
+    expect(kitchen.busyCups.value).toEqual(new Set(['n#2']))
+    release()
+    await pending
+    expect(server.current!.cupPatches).toEqual([{ id: 'n', cupNo: 2, done: true }])
+    expect(server.current!.statusOf('n')).toBe('PREPARING')
+    expect(find(kitchen, 'n')?.status).toBe('PREPARING')
+    expect(cups(find(kitchen, 'n'))).toEqual([2])
+    expect(kitchen.orders.value.map(o => o.id)).toEqual(['p', 'n'])
+    expect(kitchen.waitingCount.value).toBe(0)
+    expect(kitchen.busyCups.value.size).toBe(0)
+  })
+
+  it('keeps the card on screen at every step while a new order moves to in progress', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const seen: string[][] = []
+    const stop = watch(() => kitchen.orders.value.map(o => o.id), ids => seen.push(ids), { flush: 'sync' })
+    await kitchen.tickCup(find(kitchen, 'n')!, 1, true)
+    stop()
+    expect(seen.every(ids => ids.includes('n'))).toBe(true)
+  })
+
+  it('takes the order off the queue when its last cup is ticked, and says so', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    await kitchen.tickCup(find(kitchen, 'p')!, 1, true)
+    await kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    expect(find(kitchen, 'p')?.status).toBe('PREPARING')
+    expect(toastAdd).not.toHaveBeenCalled()
+    await kitchen.tickCup(find(kitchen, 'p')!, 3, true)
+    expect(server.current!.statusOf('p')).toBe('READY')
+    expect(find(kitchen, 'p')).toBeUndefined()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'success', title: 'Đơn 0042 đã xong', description: 'Đủ 3 ly, đơn chuyển sang Sẵn sàng.' }))
+  })
+
+  it('lets several cups of one order be ticked in quick succession', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const release = server.current!.holdCupPatches()
+    const first = kitchen.tickCup(find(kitchen, 'n')!, 1, true)
+    const second = kitchen.tickCup(find(kitchen, 'n')!, 3, true)
+    expect(cups(find(kitchen, 'n'))).toEqual([1, 3])
+    release()
+    await Promise.all([first, second])
+    expect(server.current!.cupPatches.map(p => p.cupNo)).toEqual([1, 3])
+    expect(cups(find(kitchen, 'n'))).toEqual([1, 3])
+    expect(find(kitchen, 'n')?.status).toBe('PREPARING')
+  })
+
+  it('undoes a mistaken tick at once: the box flips back straight away and the last tap reaches the server', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const release = server.current!.holdCupPatches()
+    const tick = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    const untick = kitchen.tickCup(find(kitchen, 'p')!, 2, false)
+    const again = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    const undo = kitchen.tickCup(find(kitchen, 'p')!, 2, false)
+    expect(cups(find(kitchen, 'p'))).toEqual([])
+    release()
+    await Promise.all([tick, untick, again, undo])
+    // Only the first tap and the last one travel; taps in between collapse.
+    expect(server.current!.cupPatches).toEqual([{ id: 'p', cupNo: 2, done: true }, { id: 'p', cupNo: 2, done: false }])
+    expect(cups(server.current!.orderOf('p'))).toEqual([])
+    expect(cups(find(kitchen, 'p'))).toEqual([])
+    expect(kitchen.busyCups.value.size).toBe(0)
+  })
+
+  it('queues a second tap on the list that is still sending it, even after the card moved to the other list', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    // Cup 1 starts the order; cup 2 is still in flight on the "new" list when the card has moved to "doing".
+    await kitchen.tickCup(find(kitchen, 'n')!, 1, true)
+    const release = server.current!.holdCupPatches()
+    const tick = kitchen.tickCup(find(kitchen, 'n')!, 2, true)
+    await kitchen.refresh(true)
+    const undo = kitchen.tickCup(find(kitchen, 'n')!, 2, false)
+    expect(cups(find(kitchen, 'n'))).toEqual([1])
+    release()
+    await Promise.all([tick, undo])
+    expect(server.current!.cupPatches.map(p => [p.cupNo, p.done])).toEqual([[1, true], [2, true], [2, false]])
+    expect(cups(server.current!.orderOf('n'))).toEqual([1])
+  })
+
+  it('sends nothing more when a queued tap matches what the server already did', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const release = server.current!.holdCupPatches()
+    const tick = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    const untick = kitchen.tickCup(find(kitchen, 'p')!, 2, false)
+    const again = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    release()
+    await Promise.all([tick, untick, again])
+    expect(server.current!.cupPatches).toEqual([{ id: 'p', cupNo: 2, done: true }])
+    expect(cups(find(kitchen, 'p'))).toEqual([2])
+  })
+
+  it('drops a queued tap when the first one fails, showing what the server really has', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const release = server.current!.holdCupPatches()
+    server.current!.failNextPatches(Object.assign(new Error('offline'), { data: { code: 'INTERNAL', message: 'Mất kết nối' } }))
+    const tick = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    const untick = kitchen.tickCup(find(kitchen, 'p')!, 2, false)
+    const again = kitchen.tickCup(find(kitchen, 'p')!, 2, true)
+    release()
+    await Promise.all([tick, untick, again])
+    expect(server.current!.cupPatches).toHaveLength(1)
+    expect(cups(find(kitchen, 'p'))).toEqual([])
+  })
+
+  it('unticks a cup and keeps the order in progress, even back at none done', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    await kitchen.tickCup(find(kitchen, 'n')!, 1, true)
+    await kitchen.tickCup(find(kitchen, 'n')!, 1, false)
+    expect(server.current!.cupPatches.at(-1)).toEqual({ id: 'n', cupNo: 1, done: false })
+    expect(cups(find(kitchen, 'n'))).toEqual([])
+    expect(find(kitchen, 'n')?.status).toBe('PREPARING')
+  })
+
+  it('puts the box back and warns when the order changed elsewhere, then reloads', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    const stale = find(kitchen, 'p')!
+    // Another device finished the whole order.
+    await server.current!.api('/api/stores/s1/orders/p/status', { method: 'PATCH', body: { expectedStatus: 'PREPARING', nextStatus: 'READY' } })
+    const release = server.current!.holdCupPatches()
+    const pending = kitchen.tickCup(stale, 2, true)
+    expect(cups(find(kitchen, 'p'))).toEqual([2])
+    release()
+    await pending
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đơn vừa được người khác cập nhật' }))
+    expect(find(kitchen, 'p')).toBeUndefined()
+  })
+
+  it('rolls the box back when the request fails', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    server.current!.failNextPatches(Object.assign(new Error('offline'), { data: { code: 'INTERNAL', message: 'Mất kết nối' } }))
+    await kitchen.tickCup(find(kitchen, 'p')!, 1, true)
+    expect(cups(find(kitchen, 'p'))).toEqual([])
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'error', title: 'Mất kết nối' }))
+  })
+
+  it('finishes the whole order right after a tick started it, from whichever list still shows it', async () => {
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    await kitchen.tickCup(find(kitchen, 'n')!, 1, true)
+    await kitchen.advance(find(kitchen, 'n')!, 'READY')
+    expect(server.current!.patches.at(-1)).toEqual({ id: 'n', body: { expectedStatus: 'PREPARING', nextStatus: 'READY' } })
+    expect(find(kitchen, 'n')).toBeUndefined()
   })
 })

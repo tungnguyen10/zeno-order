@@ -7,7 +7,7 @@ const { activeStore } = useActiveStore()
 const storeId = computed(() => activeStore.value?.id ?? null)
 
 const kitchen = useKitchenQueue(storeId)
-const { orders, busyIds, loading, loadError, stale, hasMore, waitingCount } = kitchen
+const { orders, busyIds, busyCups, loading, loadError, stale, hasMore, waitingCount } = kitchen
 const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, computed(() => kitchen.lastUpdated.value !== null), kitchen.guestCancels)
 
 const now = ref(Date.now())
@@ -87,7 +87,14 @@ const availabilityOpen = ref(false)
       <div class="flex flex-col gap-3 @min-[820px]:col-start-1 @min-[820px]:row-start-1">
         <ul class="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]" aria-label="Đơn cần làm">
           <li v-for="order in orders" :key="order.id">
-            <AppKitchenTicket :order="order" :now="now" :busy="busyIds.has(order.id)" @advance="status => kitchen.advance(order, status)" />
+            <AppKitchenTicket
+              :order="order"
+              :now="now"
+              :busy="busyIds.has(order.id)"
+              :busy-cups="busyCups"
+              @advance="status => kitchen.advance(order, status)"
+              @tick-cup="(cupNo, done) => kitchen.tickCup(order, cupNo, done)"
+            />
           </li>
         </ul>
         <p v-if="hasMore" class="text-center text-sm text-muted">

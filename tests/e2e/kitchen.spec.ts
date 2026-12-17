@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { closeDb } from '../../server/db/client'
+import { createOrderItem } from '../support/order-fixtures'
 import { seedCodOrder } from './support/flows'
 import { expectNoHorizontalOverflow } from './support/layout'
 import { signUpAndOnboard } from './support/owner'
@@ -206,4 +207,87 @@ test('kitchen shows warning flags and staff can pause ordering, which closes the
   await expect(page.getByText(/Đang tạm ngưng nhận đơn đến/)).toHaveCount(0)
   await guest.reload()
   await expect(guest.getByText('Quán đang đóng cửa')).toHaveCount(0)
+})
+
+test('kitchen ticks cups one by one: the last cup sends the order to "Sẵn sàng" and the call screen', async ({ page, context }, testInfo) => {
+  test.slow()
+  const { slug } = await signUpAndOnboard(page, testInfo, 'Quán Tick Ly E2E')
+  // "2× Trà đào cam sả, 1× Bạc xỉu": cups 1–2 and 3.
+  const order = await seedCodOrder(slug, { status: 'NEW', fulfillmentType: 'PICKUP' })
+  await createOrderItem(order, { nameSnapshot: 'Bạc xỉu', qty: 1, optionsSnapshotJson: [] })
+  const number = String(order.dailyNumber).padStart(4, '0')
+  const ticket = page.getByTestId(`kitchen-ticket-${order.publicCode}`)
+  const cup = (n: number, name: string, done: boolean) => ticket.getByRole('checkbox', { name: `Ly ${number}-${n}, ${name}, ${done ? 'đã xong' : 'chưa xong'}` })
+
+  // The call screen runs on another device facing the guests.
+  const screen = await context.newPage()
+  await screen.goto('/app/call')
+  await expect(screen.getByTestId(`call-preparing-${number}`)).toHaveCount(0)
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/app/kitchen')
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('0/3 ly xong')
+  await expect(ticket.getByRole('checkbox')).toHaveCount(3)
+  // Wet hands: every box is a full touch target, and nothing scrolls sideways at 360px.
+  for (const box of await ticket.getByRole('checkbox').all()) {
+    const size = (await box.boundingBox())!
+    expect(size.height).toBeGreaterThanOrEqual(44)
+    expect(size.width).toBeGreaterThanOrEqual(44)
+  }
+  await expectNoHorizontalOverflow(page)
+  await expect(ticket.getByRole('button', { name: 'Xong cả đơn' })).toBeVisible()
+
+  // The first tick starts the order; it is saved, not just drawn.
+  await cup(1, 'Trà đào cam sả', false).click()
+  await expect(cup(1, 'Trà đào cam sả', true)).toHaveAttribute('aria-checked', 'true')
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('1/3 ly xong')
+  await expect(ticket.getByText('Đang làm')).toBeVisible()
+  await expect(screen.getByTestId(`call-preparing-${number}`)).toBeVisible({ timeout: 10_000 })
+  await page.reload()
+  await expect(cup(1, 'Trà đào cam sả', true)).toBeVisible()
+
+  // A cup ticked by mistake can be unticked; the order stays in progress.
+  await cup(3, 'Bạc xỉu', false).click()
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('2/3 ly xong')
+  await cup(3, 'Bạc xỉu', true).click()
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('1/3 ly xong')
+  await expect(ticket.getByText('Đang làm')).toBeVisible()
+
+  // Tablet: same boxes, still no sideways scroll.
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expectNoHorizontalOverflow(page)
+
+  await cup(2, 'Trà đào cam sả', false).click()
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('2/3 ly xong')
+  await cup(3, 'Bạc xỉu', false).click()
+  await expect(ticket).toHaveCount(0)
+  await expect(page.getByText('Bếp đang trống')).toBeVisible()
+  await expect(screen.getByTestId(`call-ready-${number}`)).toBeVisible({ timeout: 10_000 })
+
+  await page.goto('/app/orders')
+  await page.getByRole('tab', { name: /^Sẵn sàng/ }).click()
+  await expect(page.getByTestId(`order-card-${order.publicCode}`)).toBeVisible()
+})
+
+test('kitchen finishes the whole order while cups are still open', async ({ page }, testInfo) => {
+  const { slug } = await signUpAndOnboard(page, testInfo, 'Quán Xong Cả Đơn E2E')
+  const order = await seedCodOrder(slug, { status: 'PREPARING', fulfillmentType: 'DINE_IN' })
+  const number = String(order.dailyNumber).padStart(4, '0')
+  await page.goto('/app/kitchen')
+  const ticket = page.getByTestId(`kitchen-ticket-${order.publicCode}`)
+  await ticket.getByRole('checkbox', { name: `Ly ${number}-1, Trà đào cam sả, chưa xong` }).click()
+  await expect(ticket.getByTestId('ticket-cups')).toHaveText('1/2 ly xong')
+  // The card leaves at once (optimistic); wait for the server before reading the order elsewhere.
+  const saved = page.waitForResponse(res => res.url().endsWith(`/orders/${order.id}/status`) && res.request().method() === 'PATCH')
+  await ticket.getByRole('button', { name: 'Xong cả đơn' }).click()
+  expect((await saved).status()).toBe(200)
+  await expect(ticket).toHaveCount(0)
+
+  // Order detail: every cup listed by code, all done.
+  await page.goto('/app/orders')
+  await page.getByRole('tab', { name: /^Sẵn sàng/ }).click()
+  await page.getByTestId(`order-card-${order.publicCode}`).getByRole('button', { name: /^Xem chi tiết đơn/ }).click()
+  await expect(page.getByTestId('detail-cup-1')).toContainText(`${number}-1`)
+  await expect(page.getByTestId('detail-cup-2')).toContainText('đã xong')
+  await expect(page.getByText('Xong ly 1')).toBeVisible()
 })

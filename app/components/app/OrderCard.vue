@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cupProgressLabel } from '~/utils/kitchen'
 import { orderPlaceLabel, paymentTone } from '~/utils/order-view'
 import { formatAge } from '~/utils/time-ago'
 import type { OrderStatus } from '#shared/enums'
@@ -50,6 +51,7 @@ const label = computed(() => (closed.value ? props.order.orderNumber : shortOrde
             <span class="font-medium text-default">{{ where }}</span>
             <span>{{ formatAge(order.createdAt, now) }}</span>
           </span>
+          <span v-if="order.status === 'PREPARING' && order.cupsTotal > 0" class="block text-sm font-medium text-default" data-testid="order-cups">{{ cupProgressLabel(order) }}</span>
           <span v-if="contact" class="block text-sm text-muted">{{ contact }}</span>
           <AppOrderFlags :flags="order.flags" />
           <span class="flex flex-col gap-1">

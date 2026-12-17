@@ -1,8 +1,8 @@
 import type { OrderStatus } from '#shared/enums'
-import type { BoardTab } from '#shared/order-flow'
+import { CUP_TICK_STATUSES, type BoardTab } from '#shared/order-flow'
 import { shortOrderNumber } from '#shared/order-number'
-import type { BoardOrder, BoardResponse, GuestCancelNotice } from '#shared/types/orders'
-import { applyStatus, emptyCounts, mergePage, shiftCounts, type TabCounts } from '~/utils/order-board'
+import type { BoardOrder, BoardResponse, CupTickResult, GuestCancelNotice } from '#shared/types/orders'
+import { applyCupDone, applyStatus, cupKey, emptyCounts, mergePage, shiftCounts, type TabCounts } from '~/utils/order-board'
 import { orderActionToast } from '~/utils/order-view'
 
 const PAGE = 30
@@ -26,6 +26,8 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const stale = ref(false)
   const lastUpdated = ref<string | null>(null)
   const busyIds = ref<Set<string>>(new Set())
+  /** Ly đang chờ server (`cupKey`): chạm lại ô đó thì bỏ qua, các ly khác vẫn tick được ngay. */
+  const busyCups = ref<Set<string>>(new Set())
 
   // Mỗi thao tác/tải mới tăng version; phản hồi cũ hơn version hiện tại bị bỏ để không ghi đè trạng thái mới.
   let version = 0
@@ -182,6 +184,99 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     }
   }
 
+  function setCupBusy(key: string, on: boolean) {
+    const next = new Set(busyCups.value)
+    if (on) {
+      next.add(key)
+      // Chặn lượt làm mới trong lúc chờ, để danh sách cũ của server không xóa dấu tick vừa bấm.
+      pendingStores.set(key, storeId.value!)
+    }
+    else {
+      next.delete(key)
+      pendingStores.delete(key)
+    }
+    busyCups.value = next
+  }
+
+  function mapOrder(id: string, update: (order: BoardOrder) => BoardOrder) {
+    orders.value = orders.value.map(item => (item.id === id ? update(item) : item))
+  }
+
+  /** Chỉ đổi ô trên màn (không gửi): bảng kia đang gửi ly này nhưng thẻ đang hiện lấy từ bảng này. */
+  function showCup(orderId: string, cupNo: number, done: boolean) {
+    mapOrder(orderId, item => applyCupDone(item, cupNo, done))
+  }
+
+  /** Lần chạm mới nhất vào một ly đang chờ server (`cupKey` → xong/chưa xong): gửi khi lần trước có phản hồi. */
+  const wantedCups = new Map<string, boolean>()
+
+  /**
+   * Bếp tick/bỏ tick một ly. Ô đổi ngay (lạc quan), lỗi thì trả ô về như cũ và báo.
+   * Chạm lại ô đang chờ server (tick nhầm rồi bỏ ngay) không bị bỏ qua: ô đổi ngay, lần chạm sau cùng được gửi khi lần
+   * trước xong, nên server luôn khớp với ô bếp đang thấy.
+   * Tick ly đầu làm đơn sang "Đang làm": thẻ giữ nguyên chỗ (vẫn tick tiếp được), lượt làm mới sau mới chuyển bảng.
+   * Tick ly cuối làm đơn sang "Sẵn sàng": thẻ rời danh sách.
+   * Trả kết quả cuối của server, hoặc `null` khi bị bỏ qua, chỉ xếp hàng hay lỗi.
+   */
+  async function tickCup(order: BoardOrder, cupNo: number, done: boolean): Promise<CupTickResult | null> {
+    const key = cupKey(order.id, cupNo)
+    if (!storeId.value || busyIds.value.has(order.id)) return null
+    if (busyCups.value.has(key)) {
+      wantedCups.set(key, done)
+      mapOrder(order.id, item => applyCupDone(item, cupNo, done))
+      return null
+    }
+    const result = await sendCupTick(order, cupNo, done)
+    const wanted = wantedCups.get(key)
+    wantedCups.delete(key)
+    // Đơn đã sang "Sẵn sàng" thì không bỏ tick được nữa: thẻ đã rời màn bếp, nhân viên xử lý ở trang Đơn hàng.
+    if (result && wanted !== undefined && wanted !== result.done && CUP_TICK_STATUSES.includes(result.status)) {
+      const latest = orders.value.find(item => item.id === order.id)
+      if (latest) return tickCup(latest, cupNo, wanted)
+    }
+    return result
+  }
+
+  async function sendCupTick(order: BoardOrder, cupNo: number, done: boolean): Promise<CupTickResult | null> {
+    const key = cupKey(order.id, cupNo)
+    const context = scope()
+    const store = storeId.value
+    const epoch = reloadEpoch
+    const current = () => context === scope() && epoch === reloadEpoch && store === storeId.value
+    setCupBusy(key, true)
+    invalidatePage()
+    version++
+    mapOrder(order.id, item => applyCupDone(item, cupNo, done))
+    try {
+      const result = await api<CupTickResult>(`${base()}/${order.id}/cups/${cupNo}`, { method: 'PATCH', body: { done } })
+      if (current()) {
+        const before = orders.value.find(item => item.id === order.id)
+        if (before && before.status !== result.status) {
+          counts.value = shiftCounts(counts.value, before.status, result.status)
+          if (CUP_TICK_STATUSES.includes(result.status)) mapOrder(order.id, item => ({ ...item, status: result.status }))
+          else orders.value = orders.value.filter(item => item.id !== order.id)
+          if (result.status === 'READY') {
+            toast.add({ color: 'success', icon: 'i-lucide-circle-check', title: `Đơn ${shortOrderNumber(order.dailyNumber)} đã xong`, description: `Đủ ${result.cupsTotal} ly, đơn chuyển sang Sẵn sàng.` })
+          }
+        }
+      }
+      return result
+    }
+    catch (err) {
+      // Lần chạm đang xếp hàng cũng bỏ: ô về đúng trạng thái server đang giữ.
+      wantedCups.delete(key)
+      if (current()) {
+        toast.add(orderActionToast(err))
+        mapOrder(order.id, item => applyCupDone(item, cupNo, !done))
+      }
+      return null
+    }
+    finally {
+      setCupBusy(key, false)
+      if (current()) version++
+    }
+  }
+
   function advance(order: BoardOrder, nextStatus: OrderStatus, opts: { collectCash?: boolean } = {}) {
     const collectCash = opts.collectCash === true
     return act(
@@ -244,7 +339,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   }
 
   return {
-    tab, orders, counts, newOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, callLocked,
-    reload, refresh, loadMore, advance, markPaid, call,
+    tab, orders, counts, newOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, busyCups, callLocked,
+    reload, refresh, loadMore, advance, markPaid, call, tickCup, showCup,
   }
 }

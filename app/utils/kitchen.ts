@@ -1,5 +1,6 @@
 import type { OrderStatus } from '#shared/enums'
 import { advanceTargets, transitionLabel } from '#shared/order-flow'
+import { cupCode } from '#shared/order-number'
 import type { BoardOrder } from '#shared/types/orders'
 
 /** Màn bếp đổi màu theo thời gian khách đã chờ: vàng từ 5 phút, đỏ từ 10 phút (đã chốt 2026-12-11). */
@@ -43,16 +44,21 @@ export interface KitchenItemTotal {
   qty: number
 }
 
-/** Tổng số phần cần làm: cùng món và cùng bộ option thì cộng dồn, ghi chú riêng từng dòng không tách nhóm. */
+/**
+ * Tổng số phần còn phải làm: cùng món và cùng bộ option thì cộng dồn, ghi chú riêng từng dòng không tách nhóm.
+ * Ly đã tick xong không tính nữa; dòng đã xong hết thì bỏ hẳn.
+ */
 export function aggregateItems(orders: readonly BoardOrder[]): KitchenItemTotal[] {
   const totals = new Map<string, KitchenItemTotal>()
   for (const order of orders) {
     for (const item of order.items) {
+      const qty = item.qty - item.cups.filter(cup => cup.done).length
+      if (qty <= 0) continue
       const options = [...item.options].sort((a, b) => a.localeCompare(b, 'vi'))
       const key = JSON.stringify([item.name, options])
       const existing = totals.get(key)
-      if (existing) existing.qty += item.qty
-      else totals.set(key, { key, name: item.name, options, qty: item.qty })
+      if (existing) existing.qty += qty
+      else totals.set(key, { key, name: item.name, options, qty })
     }
   }
   return [...totals.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'vi') || a.key.localeCompare(b.key))
@@ -64,10 +70,31 @@ export interface KitchenAction {
   primary: boolean
 }
 
-/** Bếp chỉ có hai việc: nhận làm và báo xong. Bước giao khách thuộc trang Đơn hàng. */
-export function kitchenActions(order: Pick<BoardOrder, 'status' | 'fulfillmentType'>): KitchenAction[] {
+/** Nhãn nút báo xong cả đơn khi còn ly chưa tick: nói rõ là bỏ qua việc tick từng ly. */
+export const FINISH_WHOLE_ORDER_LABEL = 'Xong cả đơn'
+
+/**
+ * Bếp chỉ có hai việc: nhận làm và báo xong. Bước giao khách thuộc trang Đơn hàng.
+ * Còn ly chưa tick thì nút báo xong ghi "Xong cả đơn" (mọi ly của đơn coi như xong).
+ */
+export function kitchenActions(order: Pick<BoardOrder, 'status' | 'fulfillmentType' | 'cupsDone' | 'cupsTotal'>): KitchenAction[] {
   if (order.status !== 'NEW' && order.status !== 'PREPARING') return []
+  const cupsLeft = order.cupsDone < order.cupsTotal
   return advanceTargets(order)
     .filter(next => next === 'PREPARING' || next === 'READY')
-    .map((nextStatus, index) => ({ nextStatus, label: transitionLabel(order, nextStatus), primary: index === 0 }))
+    .map((nextStatus, index) => ({
+      nextStatus,
+      label: nextStatus === 'READY' && cupsLeft ? FINISH_WHOLE_ORDER_LABEL : transitionLabel(order, nextStatus),
+      primary: index === 0,
+    }))
+}
+
+/** Tên đọc của ô tick: "Ly 0042-3, Trà vải, chưa xong". */
+export function cupAriaLabel(dailyNumber: number, cupNo: number, itemName: string, done: boolean): string {
+  return `Ly ${cupCode(dailyNumber, cupNo)}, ${itemName}, ${done ? 'đã xong' : 'chưa xong'}`
+}
+
+/** "3/5 ly xong". */
+export function cupProgressLabel(order: Pick<BoardOrder, 'cupsDone' | 'cupsTotal'>): string {
+  return `${order.cupsDone}/${order.cupsTotal} ly xong`
 }

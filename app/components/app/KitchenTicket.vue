@@ -1,20 +1,36 @@
 <script setup lang="ts">
 import type { OrderStatus } from '#shared/enums'
+import { CUP_TICK_STATUSES } from '#shared/order-flow'
 import { shortOrderNumber } from '#shared/order-number'
 import type { BoardOrder } from '#shared/types/orders'
-import { kitchenActions, waitLabel, waitLevel, type WaitLevel } from '~/utils/kitchen'
+import { cupAriaLabel, cupProgressLabel, kitchenActions, waitLabel, waitLevel, type WaitLevel } from '~/utils/kitchen'
+import { cupKey } from '~/utils/order-board'
 import { orderPlaceLabel } from '~/utils/order-view'
 
-const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number }>()
-const emit = defineEmits<{ advance: [status: OrderStatus] }>()
+const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, busyCups?: ReadonlySet<string> }>()
+const emit = defineEmits<{ advance: [status: OrderStatus], tickCup: [cupNo: number, done: boolean] }>()
 
 const level = computed(() => waitLevel(props.order.createdAt, props.now))
 const actions = computed(() => kitchenActions(props.order))
 const where = computed(() => orderPlaceLabel(props.order))
 const callNumber = computed(() => shortOrderNumber(props.order.dailyNumber))
+// Ô tick chỉ bấm được khi đơn còn ở bếp; đơn đã xong vẫn hiện ly (đều xong) nhưng chỉ để xem.
+const tickable = computed(() => CUP_TICK_STATUSES.includes(props.order.status))
+const cupPending = (cupNo: number) => props.busyCups?.has(cupKey(props.order.id, cupNo)) ?? false
+// Đang chờ server cho một ly: tạm khóa nút cả đơn, để "Xong cả đơn" không chạy đua với lần tick đó.
+const anyCupPending = computed(() => props.order.items.some(item => item.cups.some(cup => cupPending(cup.cupNo))))
+
+// Chạm lại ly đang chờ vẫn gửi đi: bảng đơn xếp hàng lần chạm sau cùng (tick nhầm rồi bỏ ngay không bị nuốt).
+function toggle(cupNo: number, done: boolean) {
+  if (!tickable.value || props.busy) return
+  emit('tickCup', cupNo, !done)
+}
 
 const BAR: Record<WaitLevel, string> = { ok: 'bg-success', warn: 'bg-warning', late: 'bg-error' }
 const BADGE = { ok: 'success', warn: 'warning', late: 'error' } as const
+const CUP_BASE = 'rounded-md border-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed'
+const CUP_DONE = 'border-emerald-600 bg-emerald-100 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-400/15 dark:text-emerald-100'
+const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
 </script>
 
 <template>
@@ -23,7 +39,10 @@ const BADGE = { ok: 'success', warn: 'warning', late: 'error' } as const
     <ZCard variant="flat" padding="md">
       <div class="flex flex-col gap-3 pl-2">
         <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <span class="font-mono text-3xl font-semibold text-default @min-[420px]:text-4xl" data-testid="ticket-number">{{ callNumber }}</span>
+          <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span class="font-mono text-3xl font-semibold text-default @min-[420px]:text-4xl" data-testid="ticket-number">{{ callNumber }}</span>
+            <span v-if="order.cupsTotal > 0" class="whitespace-nowrap text-base font-medium text-muted" data-testid="ticket-cups">{{ cupProgressLabel(order) }}</span>
+          </span>
           <span class="flex flex-wrap items-center gap-2">
             <ZBadge v-if="order.status === 'PREPARING'" class="whitespace-nowrap" status="info" size="sm">Đang làm</ZBadge>
             <ZBadge class="whitespace-nowrap" :status="BADGE[level]" size="sm" icon="i-lucide-clock">{{ waitLabel(order.createdAt, now) }}</ZBadge>
@@ -33,11 +52,57 @@ const BADGE = { ok: 'success', warn: 'warning', late: 'error' } as const
         <p class="text-base font-medium text-default @min-[420px]:text-lg">{{ where }}</p>
         <AppOrderFlags :flags="order.flags" />
 
-        <ul class="flex flex-col gap-2" :aria-label="`Món của đơn ${callNumber}`">
+        <ul class="flex flex-col gap-3" :aria-label="`Món của đơn ${callNumber}`">
           <li v-for="item in order.items" :key="item.id" class="text-lg text-default @min-[420px]:text-xl">
-            <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
-            <span v-if="item.options.length" class="block text-sm text-muted @min-[420px]:text-base">{{ item.options.join(', ') }}</span>
-            <span v-if="item.note" class="block text-sm font-medium text-amber-800 @min-[420px]:text-base dark:text-amber-200">Ghi chú: {{ item.note }}</span>
+            <!-- Dòng chỉ một ly: cả dòng là ô tick, vùng chạm lớn nhất có thể. -->
+            <button
+              v-if="item.cups.length === 1"
+              type="button"
+              role="checkbox"
+              :aria-checked="item.cups[0]!.done"
+              :aria-label="cupAriaLabel(order.dailyNumber, item.cups[0]!.cupNo, item.name, item.cups[0]!.done)"
+              :aria-busy="cupPending(item.cups[0]!.cupNo) || undefined"
+              :disabled="!tickable || busy"
+              :data-testid="`cup-${item.cups[0]!.cupNo}`"
+              class="flex min-h-11 w-full items-start gap-3 px-2 py-1.5 text-left"
+              :class="[CUP_BASE, item.cups[0]!.done ? CUP_DONE : CUP_TODO]"
+              @click="toggle(item.cups[0]!.cupNo, item.cups[0]!.done)"
+            >
+              <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center gap-0.5 font-mono text-base font-semibold" aria-hidden="true">
+                <UIcon v-if="item.cups[0]!.done" name="i-lucide-check" class="size-5" />
+                <span v-else>{{ item.cups[0]!.cupNo }}</span>
+              </span>
+              <span class="min-w-0" :class="{ 'line-through decoration-2': item.cups[0]!.done }">
+                <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
+                <span v-if="item.options.length" class="block text-sm @min-[420px]:text-base" :class="item.cups[0]!.done ? '' : 'text-muted'">{{ item.options.join(', ') }}</span>
+                <span v-if="item.note" class="block text-sm font-medium @min-[420px]:text-base" :class="item.cups[0]!.done ? '' : 'text-amber-800 dark:text-amber-200'">Ghi chú: {{ item.note }}</span>
+              </span>
+            </button>
+
+            <template v-else>
+              <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
+              <span v-if="item.options.length" class="block text-sm text-muted @min-[420px]:text-base">{{ item.options.join(', ') }}</span>
+              <span v-if="item.note" class="block text-sm font-medium text-amber-800 @min-[420px]:text-base dark:text-amber-200">Ghi chú: {{ item.note }}</span>
+              <span v-if="item.cups.length" class="mt-2 flex flex-wrap gap-2" role="group" :aria-label="`Các ly ${item.name}`">
+                <button
+                  v-for="cup in item.cups"
+                  :key="cup.cupNo"
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="cup.done"
+                  :aria-label="cupAriaLabel(order.dailyNumber, cup.cupNo, item.name, cup.done)"
+                  :aria-busy="cupPending(cup.cupNo) || undefined"
+                  :disabled="!tickable || busy"
+                  :data-testid="`cup-${cup.cupNo}`"
+                  class="inline-flex min-h-11 min-w-14 items-center justify-center gap-1 px-2 font-mono text-lg font-semibold"
+                  :class="[CUP_BASE, cup.done ? CUP_DONE : CUP_TODO]"
+                  @click="toggle(cup.cupNo, cup.done)"
+                >
+                  <UIcon v-if="cup.done" name="i-lucide-check" class="size-5" aria-hidden="true" />
+                  <span :class="{ 'line-through decoration-2': cup.done }" aria-hidden="true">{{ cup.cupNo }}</span>
+                </button>
+              </span>
+            </template>
           </li>
         </ul>
 
@@ -53,7 +118,7 @@ const BADGE = { ok: 'success', warn: 'warning', late: 'error' } as const
             size="lg"
             block
             :loading="busy && action.primary"
-            :disabled="busy"
+            :disabled="busy || anyCupPending"
             @click="emit('advance', action.nextStatus)"
           >
             {{ action.label }}

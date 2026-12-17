@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '#shared/types/orders'
 import { withCups } from '../../support/board-fixtures'
 import AppOrderCard from '~/components/app/OrderCard.vue'
+import { applyCupDone } from '~/utils/order-board'
 
 const order = (over: Partial<BoardOrder> = {}): BoardOrder => withCups({
   id: 'o1', publicCode: 'K7M2PQ', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
@@ -146,5 +147,13 @@ describe('AppOrderCard', () => {
     await renderSuspended(AppOrderCard, { props: { order: order({ status: 'READY', fulfillmentType: 'DINE_IN', tableName: 'Bàn 1' }), now: Date.now() } })
     expect(screen.queryByRole('button', { name: /Gọi lại số/ })).toBeNull()
   })
-})
 
+  it('shows the cup progress on an order in progress, and nowhere else', async () => {
+    const { rerender } = await renderSuspended(AppOrderCard, { props: { order: applyCupDone(order({ status: 'PREPARING' }), 1, true), now: Date.now() } })
+    expect(screen.getByTestId('order-cups').textContent).toBe('1/2 ly xong')
+    for (const status of ['NEW', 'READY', 'COMPLETED'] as const) {
+      await rerender({ order: order({ status }), now: Date.now() })
+      expect(screen.queryByTestId('order-cups')).toBeNull()
+    }
+  })
+})

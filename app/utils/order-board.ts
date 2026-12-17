@@ -33,3 +33,20 @@ export function mergePage(existing: readonly BoardOrder[], incoming: readonly Bo
   const seen = new Set(existing.map(order => order.id))
   return [...existing, ...incoming.filter(order => !seen.has(order.id))]
 }
+
+/** Khóa của một ly đang chờ server (tick/bỏ tick): `orderId#cupNo`. */
+export function cupKey(orderId: string, cupNo: number): string {
+  return `${orderId}#${cupNo}`
+}
+
+/** Đặt một ly xong/chưa xong và đếm lại tiến độ từ chính danh sách ly (không lấy số của server, vì có thể còn ly khác đang chờ). */
+export function applyCupDone(order: BoardOrder, cupNo: number, done: boolean): BoardOrder {
+  let found = false
+  const items = order.items.map((item) => {
+    if (!item.cups.some(cup => cup.cupNo === cupNo)) return item
+    found = true
+    return { ...item, cups: item.cups.map(cup => (cup.cupNo === cupNo ? { ...cup, done } : cup)) }
+  })
+  if (!found) return order
+  return { ...order, items, cupsDone: items.reduce((sum, item) => sum + item.cups.filter(cup => cup.done).length, 0) }
+}
