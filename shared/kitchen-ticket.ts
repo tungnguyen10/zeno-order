@@ -42,17 +42,21 @@ const PLACE_LABELS: Record<TicketFulfillment, string> = {
   DELIVERY: 'Giao hàng',
 }
 
-function vnTimeLabel(iso: string): string {
+/** Giờ Việt Nam `HH:mm` của một mốc ISO (chuỗi rỗng khi không đọc được). */
+export function vnTimeLabel(iso: string): string {
   const ms = Date.parse(iso)
   if (Number.isNaN(ms)) return ''
   const vn = new Date(ms + VN_OFFSET_MINUTES * 60_000)
   return `${String(vn.getUTCHours()).padStart(2, '0')}:${String(vn.getUTCMinutes()).padStart(2, '0')}`
 }
 
+/** Nơi nhận in trên phiếu/tem: tên bàn cho đơn tại bàn, còn lại "Mang đi" / "Giao hàng". */
+export function ticketPlaceLabel(order: Pick<TicketOrder, 'fulfillmentType' | 'tableName'>): string {
+  return order.fulfillmentType === 'DINE_IN' && order.tableName ? order.tableName : PLACE_LABELS[order.fulfillmentType]
+}
+
 export function buildKitchenTicket(order: TicketOrder): KitchenTicket {
-  const placeLabel = order.fulfillmentType === 'DINE_IN' && order.tableName
-    ? order.tableName
-    : PLACE_LABELS[order.fulfillmentType]
+  const placeLabel = ticketPlaceLabel(order)
   return {
     code: order.dailyNumber ? shortOrderNumber(order.dailyNumber) : order.publicCode,
     placeLabel,
@@ -75,7 +79,8 @@ export function stripVietnameseTones(input: string): string {
     .replace(/[đĐ]/g, ch => DIACRITIC_MAP[ch]!)
 }
 
-function wrap(text: string, width: number): string[] {
+/** Ngắt dòng theo từ cho khổ giấy `width` ký tự (từ dài hơn khổ giữ nguyên một dòng). */
+export function wrap(text: string, width: number): string[] {
   const words = text.split(/\s+/).filter(Boolean)
   if (words.length === 0) return ['']
   const lines: string[] = []

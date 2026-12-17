@@ -67,4 +67,36 @@ describe('order details', () => {
     expect(document.body.querySelector('[data-testid^="detail-cup-"]')).toBeNull()
     wrapper.unmount()
   })
+
+  it.each(['READY', 'COMPLETED', 'PREPARING'] as const)('offers "In tem" and "In lại tem" for a %s order', async (status) => {
+    api.mockResolvedValueOnce(withItems(status))
+    const wrapper = await mountSuspended(Detail, { props: { storeId: 's1', orderId: 'o1', role: 'OWNER' } })
+    await flushPromises()
+    const buttons = [...document.body.querySelectorAll('button')].map(b => b.textContent?.trim())
+    expect(buttons).toContain('In tem')
+    expect(buttons).toContain('In lại tem')
+    wrapper.unmount()
+  })
+
+  it.each(['CANCELLED', 'AWAITING_PAYMENT'] as const)('has no label buttons for a %s order', async (status) => {
+    api.mockResolvedValueOnce(withItems(status))
+    const wrapper = await mountSuspended(Detail, { props: { storeId: 's1', orderId: 'o1', role: 'OWNER' } })
+    await flushPromises()
+    const buttons = [...document.body.querySelectorAll('button')].map(b => b.textContent?.trim())
+    expect(buttons).not.toContain('In tem')
+    expect(buttons).not.toContain('In lại tem')
+    wrapper.unmount()
+  })
+
+  it('opens the reprint sheet from the detail', async () => {
+    api.mockResolvedValueOnce(withItems('READY'))
+    const wrapper = await mountSuspended(Detail, { props: { storeId: 's1', orderId: 'o1', role: 'OWNER' } })
+    await flushPromises()
+    const reprint = [...document.body.querySelectorAll('button')].find(b => b.textContent?.trim() === 'In lại tem')!
+    reprint.click()
+    await flushPromises()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="reprint-sheet"]')).toBeTruthy())
+    expect(document.body.textContent).toContain('In lại tất cả 3 tem')
+    wrapper.unmount()
+  })
 })

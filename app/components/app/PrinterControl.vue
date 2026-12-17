@@ -16,7 +16,7 @@ const methods: { value: PrintMethod, label: string, description: string }[] = [
       Máy in
     </ZButton>
 
-    <ZSheet v-model:open="open" title="In bếp" description="Chọn cách in phiếu bếp và bật tự động in khi có đơn mới.">
+    <ZSheet v-model:open="open" title="In bếp" description="Chọn cách in phiếu bếp, tem ly và bật tự động in trên máy này.">
       <div class="flex flex-col gap-5">
         <fieldset class="flex flex-col gap-2">
           <legend class="mb-1 text-sm font-medium">Cách in</legend>
@@ -67,11 +67,29 @@ const methods: { value: PrintMethod, label: string, description: string }[] = [
         </fieldset>
 
         <ZSwitch
-          :model-value="printer.autoPrint.value"
-          label="Tự động in khi có đơn mới"
-          description="In phiếu bếp ngay khi đơn mới xuất hiện trên board."
-          @update:model-value="printer.setAutoPrint($event)"
+          v-if="printer.method.value === 'bluetooth'"
+          :model-value="printer.labelCut.value"
+          label="Cắt giấy giữa các tem"
+          description="Chỉ bật khi máy in có dao cắt. Tắt thì in đường gạch giữa các tem để xé tay."
+          @update:model-value="printer.setLabelCut($event)"
         />
+
+        <fieldset class="flex flex-col gap-3">
+          <legend class="mb-1 text-sm font-medium">Tự in</legend>
+          <ZSwitch
+            :model-value="printer.autoPrint.value"
+            label="Tự động in khi có đơn mới"
+            description="In phiếu bếp ngay khi đơn mới xuất hiện trên board."
+            @update:model-value="printer.setAutoPrint($event)"
+          />
+          <ZSwitch
+            :model-value="printer.autoPrintLabels.value"
+            label="Tự in tem khi bắt đầu làm"
+            description="In tem cho từng ly khi đơn chuyển sang Đang làm."
+            @update:model-value="printer.setAutoPrintLabels($event)"
+          />
+          <p class="text-sm text-muted">Chỉ bật tự in trên một máy nối với máy in, để không in hai lần.</p>
+        </fieldset>
       </div>
     </ZSheet>
   </div>

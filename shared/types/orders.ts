@@ -62,6 +62,8 @@ export interface BoardResponse {
   nextCursor: string | null
   counts: Record<BoardTab, number>
   newOrderIds: string[]
+  /** Đơn đang làm (cũ nhất trước, tối đa 100), không phụ thuộc tab: trình duyệt tự in tem khi thấy đơn vừa vào đây. */
+  preparingOrderIds: string[]
   /** Đơn khách tự hủy trong 10 phút gần nhất: bếp cần bỏ phiếu đã in. */
   guestCancels: GuestCancelNotice[]
   serverTime: string

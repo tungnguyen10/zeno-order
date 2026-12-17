@@ -16,6 +16,8 @@ const emit = defineEmits<{ close: [], changed: [] }>()
 const api = useApi()
 const toast = useToast()
 const printer = usePrinter()
+const labels = useCupLabelPrinting()
+const reprintOpen = ref(false)
 
 const detail = ref<OrderDetailResponse | null>(null)
 const loading = ref(false)
@@ -59,6 +61,7 @@ watch(() => [props.storeId, props.orderId], () => {
   acting.value = null
   detail.value = null
   showCancel.value = false
+  reprintOpen.value = false
   reason.value = ''
   if (props.orderId) void load()
 }, { immediate: true })
@@ -150,9 +153,20 @@ async function printTicket() {
           <span class="text-sm text-muted">{{ FULFILLMENT_LABELS[order.fulfillmentType] }}<template v-if="order.tableName"> · {{ order.tableName }}</template> · {{ formatDateTime(order.createdAt) }}</span>
         </div>
 
-        <ZButton variant="secondary" size="sm" icon="i-lucide-printer" class="self-start" @click="printTicket()">
-          In bếp
-        </ZButton>
+        <div class="flex flex-wrap gap-2">
+          <ZButton variant="secondary" size="sm" icon="i-lucide-printer" @click="printTicket()">
+            In bếp
+          </ZButton>
+          <!-- Tem có thể hỏng cả sau khi đơn đã xong; đơn chờ chuyển khoản hay đã hủy thì không in tem. -->
+          <template v-if="showCups">
+            <ZButton variant="secondary" size="sm" icon="i-lucide-sticker" @click="labels.printAll(order)">
+              In tem
+            </ZButton>
+            <ZButton variant="ghost" size="sm" icon="i-lucide-rotate-ccw" @click="reprintOpen = true">
+              In lại tem
+            </ZButton>
+          </template>
+        </div>
 
         <section v-if="order.customerName || order.customerPhone || order.address || order.notes || order.deliveryWardName || order.deliveryZoneName" class="flex flex-col gap-2">
           <p v-if="order.customerName" class="font-medium text-default">{{ order.customerName }}</p>
@@ -249,4 +263,5 @@ async function printTicket() {
       </div>
     </template>
   </USlideover>
+  <AppCupReprintSheet v-model:open="reprintOpen" :order="order" />
 </template>

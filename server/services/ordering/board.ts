@@ -16,6 +16,8 @@ import { attachCups } from './cups'
 const PAGE_SIZE = 30
 const SEARCH_LIMIT = 30
 const NEW_IDS_LIMIT = 100
+/** Đơn đang làm gần nhất (để tự in tem khi đơn vừa bắt đầu làm, dù đang mở tab nào). */
+const PREPARING_IDS_LIMIT = 100
 const GUEST_CANCEL_WINDOW_MS = 10 * 60_000
 const GUEST_CANCEL_LIMIT = 20
 const PG_TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:?\d{2})?$/
@@ -143,7 +145,7 @@ export async function listBoard(
   const cursor = input.cursor ? decodeCursor(input.cursor) : undefined
 
   const now = new Date()
-  const [rows, counts, newOrderIds, guestCancels] = await Promise.all([
+  const [rows, counts, newOrderIds, preparingOrderIds, guestCancels] = await Promise.all([
     listOrders(db, scope, {
       statuses: TAB_STATUSES[input.tab],
       direction: input.tab === 'other' ? 'desc' : 'asc',
@@ -152,6 +154,7 @@ export async function listBoard(
     }),
     countByStatus(db, scope),
     listStatusIds(db, scope, 'NEW', NEW_IDS_LIMIT),
+    listStatusIds(db, scope, 'PREPARING', PREPARING_IDS_LIMIT),
     listRecentGuestCancels(db, scope, new Date(now.getTime() - GUEST_CANCEL_WINDOW_MS), GUEST_CANCEL_LIMIT),
   ])
 
@@ -181,6 +184,7 @@ export async function listBoard(
       other: 0,
     },
     newOrderIds,
+    preparingOrderIds,
     guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, dailyNumber: row.dailyNumber, at: row.at.toISOString() })),
     serverTime: now.toISOString(),
   }

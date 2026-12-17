@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { TAB_LABELS } from '#shared/order-flow'
-import { detectNewOrderIds } from '~/utils/order-board'
 
 definePageMeta({ layout: 'owner', middleware: ['auth', 'has-store'] })
 
@@ -16,20 +15,12 @@ const search = useOrderSearch(storeId)
 const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds } = board
 const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null), board.guestCancels)
 
-// Auto-print newly arrived orders when enabled, mirroring the sound-alert detection (no print on first load).
-const printer = usePrinter()
-let printSeen: Set<string> | null = null
-watch(storeId, () => { printSeen = null })
-watch([board.newOrderIds, computed(() => board.lastUpdated.value !== null)], ([ids, loaded]) => {
-  if (!loaded) return
-  const fresh = detectNewOrderIds(printSeen, ids)
-  printSeen = new Set(ids)
-  if (!printer.autoPrint.value || fresh.length === 0) return
-  const byId = new Map(orders.value.map(order => [order.id, order]))
-  for (const id of fresh) {
-    const order = byId.get(id)
-    if (order) void printer.print(order)
-  }
+// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm), dù đang mở tab nào: đơn không có trong tab thì tải theo ID.
+useAutoPrint(storeId, {
+  newIds: board.newOrderIds,
+  preparingIds: board.preparingOrderIds,
+  loaded: computed(() => board.lastUpdated.value !== null),
+  find: id => orders.value.find(order => order.id === id),
 })
 
 const now = ref(Date.now())

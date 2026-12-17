@@ -151,3 +151,14 @@ describe('KitchenTicket cups', () => {
     expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
+
+describe('KitchenTicket labels', () => {
+  it('offers printing and reprinting labels apart from the cup boxes', async () => {
+    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    await fireEvent.click(screen.getByRole('button', { name: 'In tem' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'In lại tem' }))
+    expect(emitted().printLabels).toEqual([[]])
+    expect(emitted().reprintLabels).toEqual([[]])
+    expect(emitted().tickCup).toBeUndefined()
+  })
+})

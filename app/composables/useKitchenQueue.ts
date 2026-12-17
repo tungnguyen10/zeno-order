@@ -76,6 +76,7 @@ export function useKitchenQueue(storeId: Ref<string | null>) {
   return {
     orders, busyIds, busyCups, loading, loadError, stale, hasMore, waitingCount, lastUpdated,
     newOrderIds: fresh.newOrderIds,
+    preparingOrderIds: fresh.preparingOrderIds,
     guestCancels: fresh.guestCancels,
     reload, refresh, advance, tickCup,
   }

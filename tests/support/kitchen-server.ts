@@ -50,7 +50,7 @@ export function fakeBoardServer(initial: BoardOrder[]) {
     for (const key of Object.keys(counts) as BoardTab[]) counts[key] = rows.filter(row => TAB_STATUSES[key].includes(row.status)).length
     const res: BoardResponse = {
       orders: rows.filter(row => TAB_STATUSES[tab].includes(row.status)).map(row => ({ ...row })),
-      nextCursor: null, counts, newOrderIds: [], guestCancels: [], serverTime: new Date().toISOString(),
+      nextCursor: null, counts, newOrderIds: [], preparingOrderIds: rows.filter(row => row.status === 'PREPARING').map(row => row.id), guestCancels: [], serverTime: new Date().toISOString(),
     }
     return res
   })

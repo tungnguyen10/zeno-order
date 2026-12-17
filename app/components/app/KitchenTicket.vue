@@ -8,7 +8,7 @@ import { cupKey } from '~/utils/order-board'
 import { orderPlaceLabel } from '~/utils/order-view'
 
 const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, busyCups?: ReadonlySet<string> }>()
-const emit = defineEmits<{ advance: [status: OrderStatus], tickCup: [cupNo: number, done: boolean] }>()
+const emit = defineEmits<{ advance: [status: OrderStatus], tickCup: [cupNo: number, done: boolean], printLabels: [], reprintLabels: [] }>()
 
 const level = computed(() => waitLevel(props.order.createdAt, props.now))
 const actions = computed(() => kitchenActions(props.order))
@@ -109,6 +109,16 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
         <p v-if="order.notes" class="rounded-md bg-amber-100 px-3 py-2 text-base font-medium text-amber-900 @min-[420px]:text-lg dark:bg-amber-400/15 dark:text-amber-100">
           Ghi chú đơn: {{ order.notes }}
         </p>
+
+        <!-- In tem nằm giữa ô tick và nút cả đơn: không gộp với ô tick (bấm ô là đánh dấu xong). -->
+        <div v-if="tickable && order.cupsTotal > 0" class="grid grid-cols-2 gap-2">
+          <ZButton variant="secondary" icon="i-lucide-printer" block @click="emit('printLabels')">
+            In tem
+          </ZButton>
+          <ZButton variant="ghost" icon="i-lucide-rotate-ccw" block @click="emit('reprintLabels')">
+            In lại tem
+          </ZButton>
+        </div>
 
         <div v-if="actions.length" class="flex flex-col gap-2">
           <ZButton

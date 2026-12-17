@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BoardOrder } from '#shared/types/orders'
 import { aggregateItems } from '~/utils/kitchen'
 
 definePageMeta({ layout: 'owner', middleware: ['auth', 'has-store'], wide: true })
@@ -8,7 +9,23 @@ const storeId = computed(() => activeStore.value?.id ?? null)
 
 const kitchen = useKitchenQueue(storeId)
 const { orders, busyIds, busyCups, loading, loadError, stale, hasMore, waitingCount } = kitchen
-const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, computed(() => kitchen.lastUpdated.value !== null), kitchen.guestCancels)
+const loaded = computed(() => kitchen.lastUpdated.value !== null)
+const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, loaded, kitchen.guestCancels)
+// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm) nếu máy này bật trong "Máy in".
+useAutoPrint(storeId, {
+  newIds: kitchen.newOrderIds,
+  preparingIds: kitchen.preparingOrderIds,
+  loaded,
+  find: id => orders.value.find(order => order.id === id),
+})
+const labels = useCupLabelPrinting()
+const reprintOrder = ref<BoardOrder | null>(null)
+const reprintOpen = computed({
+  get: () => reprintOrder.value !== null,
+  set: (value: boolean) => {
+    if (!value) reprintOrder.value = null
+  },
+})
 
 const now = ref(Date.now())
 useVisiblePolling(() => kitchen.refresh(), { intervalMs: 5000 })
@@ -44,6 +61,7 @@ const availabilityOpen = ref(false)
         <ZButton variant="secondary" icon="i-lucide-pause" @click="pauseOpen = true">
           Tạm ngưng
         </ZButton>
+        <AppPrinterControl />
         <ZButton
           variant="ghost"
           :icon="focus.active.value ? 'i-lucide-minimize' : 'i-lucide-maximize'"
@@ -94,6 +112,8 @@ const availabilityOpen = ref(false)
               :busy-cups="busyCups"
               @advance="status => kitchen.advance(order, status)"
               @tick-cup="(cupNo, done) => kitchen.tickCup(order, cupNo, done)"
+              @print-labels="labels.printAll(order)"
+              @reprint-labels="reprintOrder = order"
             />
           </li>
         </ul>
@@ -109,6 +129,7 @@ const availabilityOpen = ref(false)
     </ZCard>
 
     <AppAvailabilitySheet v-model:open="availabilityOpen" :store-id="storeId" />
+    <AppCupReprintSheet v-model:open="reprintOpen" :order="reprintOrder" />
     <AppPauseSheet v-model:open="pauseOpen" :paused-until="storePause.pausedUntil.value" :now="now" :saving="storePause.saving.value" @pause="onPause" />
   </div>
 </template>

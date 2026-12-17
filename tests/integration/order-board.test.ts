@@ -51,7 +51,7 @@ describe('listBoard tabs', () => {
     await createOrderRow(a.store, { status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING' })
     const n1 = await createOrderRow(a.store, { status: 'NEW' })
     const n2 = await createOrderRow(a.store, { status: 'NEW' })
-    await createOrderRow(a.store, { status: 'PREPARING' })
+    const p1 = await createOrderRow(a.store, { status: 'PREPARING' })
     await createOrderRow(a.store, { status: 'READY' })
     await createOrderRow(a.store, { status: 'DELIVERING', fulfillmentType: 'DELIVERY' })
     await createOrderRow(a.store, { status: 'COMPLETED' })
@@ -59,6 +59,9 @@ describe('listBoard tabs', () => {
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'doing' })
     expect(board.counts).toEqual({ new: 2, doing: 1, ready: 2, awaiting_payment: 1, other: 0 })
     expect(board.newOrderIds.sort()).toEqual([n1.id, n2.id].sort())
+    // Whatever tab is open, the in-progress ids come along (auto-printing cup labels watches them).
+    expect(board.preparingOrderIds).toEqual([p1.id])
+    expect((await listBoard(getDb(), ctxOf(a), { tab: 'new' })).preparingOrderIds).toEqual([p1.id])
     expect(Date.parse(board.serverTime)).not.toBeNaN()
   })
 
@@ -76,10 +79,12 @@ describe('listBoard tabs', () => {
     const a = await createTenant('iso-a')
     const b = await createTenant('iso-b')
     await createOrderRow(b.store, { status: 'NEW' })
+    await createOrderRow(b.store, { status: 'PREPARING' })
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
     expect(board.orders).toEqual([])
     expect(board.counts.new).toBe(0)
     expect(board.newOrderIds).toEqual([])
+    expect(board.preparingOrderIds).toEqual([])
   })
 })
 
