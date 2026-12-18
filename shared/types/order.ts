@@ -83,6 +83,19 @@ export interface PublicOrderView {
   qr: PaymentQr | null
   /** Bếp chưa làm và chưa ghi nhận tiền: hiện nút "Sửa đơn" / "Hủy đơn". */
   canGuestCancel: boolean
+  /**
+   * Lúc đơn vào từng trạng thái (lần đầu), cũ trước mới sau, để vẽ timeline cho khách.
+   * Chỉ trạng thái và giờ: không có người bấm, lý do hủy hay ghi chú của quán.
+   */
+  timeline: PublicOrderStep[]
+  /** Số ly đã xong / tổng số ly, để hiện "Đã xong 2/3 ly" khi quán đang làm. */
+  cupsDone: number
+  cupsTotal: number
+}
+
+export interface PublicOrderStep {
+  status: OrderStatus
+  at: string
 }
 
 /** Một dòng đơn cũ dựng lại để nạp vào giỏ (cùng dạng với mục đơn gần đây ở client). */

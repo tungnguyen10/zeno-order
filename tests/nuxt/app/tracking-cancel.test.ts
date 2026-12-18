@@ -36,7 +36,7 @@ const global = { stubs: { ZSheet: { props: ['open', 'title', 'description'], tem
 const view = (over: Partial<PublicOrderView> = {}): PublicOrderView => ({
   publicCode: 'ABC123', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 1',
   deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000,
-  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: true, ...over,
+  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: true, timeline: [], cupsDone: 0, cupsTotal: 1, ...over,
 })
 const recent = { token: 'test-token', publicCode: 'ABC123', storeSlug: 'coffee', storeName: 'Coffee', totalVnd: 20000, createdAt: new Date().toISOString(), items: [], tableToken: 'tbl_A-1' }
 const reorder: GuestCancelResponse = {

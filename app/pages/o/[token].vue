@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { customerStatusLabel, customerStatusTone, customerPaymentLabel, fulfillmentSummary } from '~/utils/order-labels'
+import { customerPaymentLabel, fulfillmentSummary } from '~/utils/order-labels'
+import { trackingHeadline, trackingSteps } from '~/utils/order-tracking'
 import { isTerminalStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
 import { shortOrderNumber } from '#shared/order-number'
@@ -13,6 +14,8 @@ definePageMeta({ key: route => String(route.params.token) })
 
 const order = ref<PublicOrderView | null>(null)
 const isReady = computed(() => order.value?.status === 'READY')
+const headline = computed(() => (order.value ? trackingHeadline(order.value) : null))
+const steps = computed(() => (order.value ? trackingSteps(order.value) : []))
 // Số gọi tại quầy (`0042`); số đầy đủ `YYMMDD-NNNN` chỉ là dòng phụ để đối chiếu với quán.
 const callNumber = computed(() => (order.value ? shortOrderNumber(order.value.dailyNumber) : ''))
 
@@ -173,12 +176,11 @@ onBeforeUnmount(() => {
         <p class="text-sm text-muted">
           Mã đơn <AppOrderNumber :value="order.orderNumber" data-testid="order-number" />
         </p>
-        <div>
-          <ZBadge :status="customerStatusTone(order.status)" data-testid="order-status">
-            {{ customerStatusLabel(order.status, order.fulfillmentType) }}
-          </ZBadge>
-        </div>
       </header>
+
+      <ZCard v-if="headline" variant="elevated" padding="md">
+        <OrderTrackingHero :headline="headline" :steps="steps" />
+      </ZCard>
 
       <ZAlert v-if="connectionLost" color="warning" title="Mất kết nối" description="Đang thử lại. Trạng thái bên dưới có thể chưa mới nhất." />
       <ZAlert
@@ -205,8 +207,8 @@ onBeforeUnmount(() => {
       />
       <ZAlert v-if="order.paymentStatus === 'PAID'" color="success" title="Đã thanh toán" description="Cửa hàng đã nhận được thanh toán của bạn." />
 
-      <ZCard v-if="order.status !== 'CANCELLED'" variant="elevated" padding="md">
-        <OrderStatusSteps :status="order.status" :fulfillment-type="order.fulfillmentType" />
+      <ZCard variant="flat" padding="md" title="Tiến độ đơn hàng">
+        <OrderTimeline :steps="steps" :cups-done="order.cupsDone" :cups-total="order.cupsTotal" />
       </ZCard>
 
       <ZCard variant="flat" padding="md">

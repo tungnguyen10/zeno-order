@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ORDER_STATUSES } from '#shared/enums'
-import { customerPaymentLabel, customerStatusLabel, customerStatusTone, fulfillmentSummary, orderProgressSteps } from '../../../app/utils/order-labels'
+import { customerPaymentLabel, customerStatusLabel, fulfillmentSummary, orderProgressSteps } from '../../../app/utils/order-labels'
 
 describe('customerStatusLabel', () => {
   it.each([
@@ -17,10 +17,9 @@ describe('customerStatusLabel', () => {
     expect(customerStatusLabel(status, type)).toBe(label)
   })
 
-  it('has a label and a tone for every status', () => {
+  it('has a label for every status', () => {
     for (const status of ORDER_STATUSES) {
       expect(customerStatusLabel(status, 'PICKUP')).not.toBe('')
-      expect(['success', 'warning', 'error', 'info', 'neutral']).toContain(customerStatusTone(status))
     }
   })
 })

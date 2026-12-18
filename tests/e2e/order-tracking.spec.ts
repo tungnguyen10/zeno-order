@@ -53,10 +53,12 @@ test('shows code, progress, masked contact and totals, and follows status change
 
   await getDb().update(orders).set({ status: 'PREPARING' }).where(eq(orders.publicCode, created.publicCode))
   await expect(page.getByTestId('order-status')).toHaveText('Quán đang làm món', { timeout: 12_000 })
+  await expect(page.locator('[aria-current="step"]')).toContainText('Đang làm món')
 
   await getDb().update(orders).set({ status: 'CANCELLED' }).where(eq(orders.publicCode, created.publicCode))
   await expect(page.getByText('Quán đã hủy đơn này')).toBeVisible({ timeout: 12_000 })
-  await expect(page.getByRole('list', { name: 'Tiến độ đơn hàng' })).toHaveCount(0)
+  const progress = page.getByRole('list', { name: 'Tiến độ đơn hàng' })
+  await expect(progress.getByRole('listitem').last()).toContainText('Đơn đã hủy')
 })
 
 test('a store with the longest code shows the full order number at 360px without horizontal scroll', async ({ page, request }, testInfo) => {
