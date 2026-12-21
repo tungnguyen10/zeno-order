@@ -4,6 +4,7 @@ export const RATE_POLICIES = {
   trackingIp: { limit: 2000, windowSec: 60 },
   menu: { limit: 120, windowSec: 60 }, // permits 30 simultaneous guests on café Wi-Fi
   guestCancel: { limit: 5, windowSec: 600 }, // per order; guest self-cancel / "Sửa đơn"
+  tableRequest: { limit: 8, windowSec: 600 }, // per order; "Gọi nhân viên" / "Thanh toán" from a table, so staff phones are not spammed
   callNumber: { limit: 10, windowSec: 600 }, // per order; "Gọi lại số" on the call screen, so the speaker is not spammed
   webhook: { limit: 600, windowSec: 60 },
   webhookFailure: { limit: 20, windowSec: 600 },

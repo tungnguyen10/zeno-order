@@ -103,6 +103,8 @@ export function useKitchenQueue(storeId: Ref<string | null>) {
     newOrderIds: fresh.newOrderIds,
     preparingOrderIds: fresh.preparingOrderIds,
     guestCancels: fresh.guestCancels,
+    tableRequests: fresh.tableRequests,
+    resolveRequest: fresh.resolveRequest,
     reload, refresh, advance, tickCup, call,
   }
 }

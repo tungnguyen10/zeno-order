@@ -1,5 +1,6 @@
 import type { FulfillmentType, OrderStatus, PaymentMethod, PaymentStatus } from '../enums'
 import type { BoardTab, CancelledBy } from '../order-flow'
+import type { TableRequestKind } from '../table-requests'
 
 /** Một ly của dòng món (Giai đoạn 2, F2): `cupNo` đánh trên cả đơn, mã ly là `cupCode(dailyNumber, cupNo)`. */
 export interface BoardCup {
@@ -66,7 +67,27 @@ export interface BoardResponse {
   preparingOrderIds: string[]
   /** Đơn khách tự hủy trong 10 phút gần nhất: bếp cần bỏ phiếu đã in. */
   guestCancels: GuestCancelNotice[]
+  /** Bàn đang gọi nhân viên / xin thanh toán, chưa ai bấm "Xong" (30 phút gần nhất). Tùy chọn để phản hồi cũ vẫn đọc được. */
+  tableRequests?: TableRequestNotice[]
   serverTime: string
+}
+
+export interface TableRequestNotice {
+  /** Id của sự kiện yêu cầu: nhân viên bấm "Xong" theo id này. */
+  id: string
+  orderId: string
+  publicCode: string
+  dailyNumber: number
+  tableName: string | null
+  kind: TableRequestKind
+  at: string
+}
+
+export interface GuestTableRequestResponse {
+  kind: TableRequestKind
+  at: string
+  /** Đã có yêu cầu cùng loại đang chờ: không gửi thêm lần nữa. */
+  alreadyOpen: boolean
 }
 
 export interface GuestCancelNotice {

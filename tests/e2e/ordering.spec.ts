@@ -74,12 +74,12 @@ test('dine-in via QR: no form at all, open the cart and place', async ({ page },
   await openMenuWithCart(page, store.slug, menu, `?t=${menu.table.token}`)
 
   await page.getByTestId('cart-bar').click()
-  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('table-strip')).toContainText('Bàn 05')
   await expect(page.getByLabel('Số điện thoại')).not.toBeVisible()
   await placeButton(page).click()
 
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
-  await expect(page.getByText('Bàn 05')).toBeVisible()
+  await expect(page.getByTestId('tracking-table')).toHaveText('Bàn 05')
   const [row] = await getDb().select().from(orders).where(eq(orders.storeId, store.id))
   expect(row).toMatchObject({ fulfillmentType: 'DINE_IN', tableId: menu.table.id, customerPhone: null })
 })
@@ -113,6 +113,7 @@ test('adds from the real menu UI (option sheet + one-tap product), then checks o
 
   await page.getByRole('button', { name: 'Thêm Trà sữa trân châu' }).click()
   const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Thêm ghi chú cho món' }).click()
   await dialog.getByLabel('Ghi chú cho món').fill('Ít ngọt')
   await dialog.getByRole('button', { name: 'Thêm • 35.000đ' }).click()
   await expect(dialog).toBeHidden()

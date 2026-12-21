@@ -25,7 +25,7 @@ beforeAll(async () => {
   const auth = await signer()
   const sign = (user: { userId: string }) => auth.sign({ sub: user.userId })
   tokens = { ownerA: await sign(a.owner), ownerB: await sign(b.owner), staffA: await sign(staff), disabledA: await sign(disabled) }
-  ids = { storeId: a.store.id, orgId: a.org.id, productId: product.id, categoryId: cat.id, tableId: table.table.id, zoneId: zone.id, orderId: order.id, integrationId: payment.integration.id, accountId: payment.account.id, userId: staff.userId, invitationId: randomUUID(), txId: randomUUID(), cupNo: '1' }
+  ids = { storeId: a.store.id, orgId: a.org.id, productId: product.id, categoryId: cat.id, tableId: table.table.id, zoneId: zone.id, orderId: order.id, integrationId: payment.integration.id, accountId: payment.account.id, userId: staff.userId, invitationId: randomUUID(), txId: randomUUID(), cupNo: '1', requestId: randomUUID() }
   storeName = a.store.name
 })
 afterAll(closeDb)

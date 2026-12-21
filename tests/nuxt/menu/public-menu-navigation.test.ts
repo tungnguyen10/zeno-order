@@ -61,14 +61,15 @@ describe('public menu fulfillment navigation', () => {
     })
 
     await renderSuspended(PublicMenuPage)
-    expect(screen.getByText('Bàn A', { exact: true })).toBeTruthy()
+    expect(screen.getByTestId('table-banner').textContent).toContain('Bàn A')
 
     const currentRoute = mocks.route.value!
     currentRoute.params.slug = 'store-b'
     delete currentRoute.query.t
     await nextTick()
     await flushPromises()
-    expect(screen.queryByText('Bàn A', { exact: true })).toBeNull()
+    expect(screen.queryByTestId('table-banner')).toBeNull()
+    expect(screen.queryByText(/Bàn A/)).toBeNull()
     // PR3 also needs fulfillment without a table token to load the store's delivery zones.
     expect(requests).toEqual([{ url: '/api/public/stores/store-b/fulfillment', token: undefined }])
     expect(screen.queryByText(/Mã QR không hợp lệ/)).toBeNull()

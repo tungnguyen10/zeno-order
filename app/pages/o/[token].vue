@@ -5,6 +5,8 @@ import { isTerminalStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
 import { shortOrderNumber } from '#shared/order-number'
 import type { GuestCancelResponse, PublicOrderView } from '#shared/types/order'
+import type { GuestTableRequestResponse } from '#shared/types/orders'
+import type { TableRequestKind } from '#shared/table-requests'
 import { createChime } from '~/utils/chime'
 import { savePendingReorder } from '~/utils/pending-reorder'
 import { becameReady, READY_VIBRATION, readyMessage } from '~/utils/ready-alert'
@@ -62,6 +64,29 @@ async function refresh() {
 }
 
 const finished = computed(() => (order.value ? isTerminalStatus(order.value.status) : false))
+
+// Khách đang ngồi tại bàn: "Gọi thêm món" là việc chính, cùng hai nút gọi nhân viên / xin thanh toán.
+const atTable = computed(() => order.value?.fulfillmentType === 'DINE_IN' && !!order.value.tableLabel)
+const canRequest = computed(() => atTable.value && order.value?.status !== 'CANCELLED')
+const openRequests = computed(() => new Set(order.value?.openRequests ?? []))
+const lockedForEdit = computed(() => atTable.value && !!order.value && !order.value.canGuestCancel && !finished.value)
+const requesting = shallowRef<TableRequestKind | null>(null)
+
+async function sendRequest(kind: TableRequestKind) {
+  if (requesting.value || openRequests.value.has(kind)) return
+  requesting.value = kind
+  try {
+    await $fetch<GuestTableRequestResponse>(`/api/public/orders/${encodeURIComponent(token)}/requests`, { method: 'POST', body: { kind } })
+    toast.add({ color: 'success', icon: 'i-lucide-check', title: kind === 'BILL' ? 'Đã báo quán, nhân viên sẽ mang hoá đơn tới' : 'Đã gọi, nhân viên sẽ tới bàn ngay' })
+  }
+  catch (err) {
+    toast.add({ color: 'warning', title: extractApiError(err).message })
+  }
+  finally {
+    try { await refresh() }
+    finally { requesting.value = null }
+  }
+}
 
 // Khách dùng lại mã bàn đã lưu trên máy để quay về đúng bàn (server chỉ giữ hash của mã bàn).
 const recentEntry = useRecentOrders().find(token)
@@ -166,9 +191,12 @@ onBeforeUnmount(() => {
       </ZAlert>
 
       <header class="flex flex-col gap-2">
-        <p class="text-sm text-muted">
-          {{ order.store.name }}
-        </p>
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-sm text-muted">
+            {{ order.store.name }}
+          </p>
+          <ZBadge v-if="atTable" status="neutral" icon="i-lucide-armchair" data-testid="tracking-table">{{ order.tableLabel }}</ZBadge>
+        </div>
         <h1 class="flex flex-col gap-1">
           <span class="text-sm font-medium text-muted">Số của bạn</span>
           <span class="font-mono text-5xl font-semibold leading-none text-default" data-testid="order-call-number">{{ callNumber }}</span>
@@ -181,6 +209,32 @@ onBeforeUnmount(() => {
       <ZCard v-if="headline" variant="elevated" padding="md">
         <OrderTrackingHero :headline="headline" :steps="steps" />
       </ZCard>
+
+      <div v-if="atTable" class="flex flex-col gap-3" data-testid="table-actions">
+        <ZButton :to="backToMenu" size="lg" block icon="i-lucide-plus">
+          Gọi thêm món
+        </ZButton>
+        <div v-if="canRequest" class="grid grid-cols-2 gap-3">
+          <ZButton
+            v-for="item in ([{ kind: 'CALL_STAFF', label: 'Gọi nhân viên', done: 'Đã gọi', icon: 'i-lucide-bell-ring' }, { kind: 'BILL', label: 'Thanh toán', done: 'Đã xin hoá đơn', icon: 'i-lucide-receipt' }] as const)"
+            :key="item.kind"
+            variant="secondary"
+            size="lg"
+            block
+            :icon="openRequests.has(item.kind) ? 'i-lucide-check' : item.icon"
+            :loading="requesting === item.kind"
+            :disabled="openRequests.has(item.kind) || (item.kind === 'BILL' && order.paymentStatus === 'PAID')"
+            :data-testid="`request-${item.kind}`"
+            @click="sendRequest(item.kind)"
+          >
+            {{ openRequests.has(item.kind) ? item.done : item.label }}
+          </ZButton>
+        </div>
+        <p v-if="openRequests.size" class="text-center text-sm text-muted" role="status">
+          Quán đã nhận yêu cầu, nhân viên sẽ tới bàn của bạn.
+        </p>
+        <ZAlert v-if="lockedForEdit" color="warning" icon="i-lucide-info" description="Đơn đã vào bếp nên không tự sửa được nữa. Cần đổi món, nhờ nhân viên giúp nhé." />
+      </div>
 
       <ZAlert v-if="connectionLost" color="warning" title="Mất kết nối" description="Đang thử lại. Trạng thái bên dưới có thể chưa mới nhất." />
       <ZAlert
@@ -226,7 +280,7 @@ onBeforeUnmount(() => {
               Thanh toán
             </dt>
             <dd class="text-end text-default">
-              {{ customerPaymentLabel(order.paymentMethod, order.paymentStatus) }}
+              {{ atTable && order.paymentMethod === 'PAY_ON_RECEIPT' && order.paymentStatus === 'UNPAID' ? 'Trả sau, khi dùng xong' : customerPaymentLabel(order.paymentMethod, order.paymentStatus) }}
             </dd>
           </div>
           <div v-if="order.customerName || order.phoneMasked" class="flex justify-between gap-4">
@@ -285,7 +339,7 @@ onBeforeUnmount(() => {
         </dl>
       </ZCard>
 
-      <ZCard variant="flat" padding="md">
+      <ZCard v-if="!atTable" variant="flat" padding="md">
         <AppCopyField :value="`${origin}/o/${token}`" label="Link theo dõi đơn" />
         <p class="mt-2 text-[13px] text-muted">
           Lưu link này để xem lại đơn bất cứ lúc nào. Đừng chia sẻ cho người lạ.
@@ -301,7 +355,7 @@ onBeforeUnmount(() => {
         </ZButton>
       </div>
 
-      <ZButton :to="backToMenu" variant="secondary" block icon="i-lucide-plus">
+      <ZButton v-if="!atTable" :to="backToMenu" variant="secondary" block icon="i-lucide-plus">
         Đặt thêm món
       </ZButton>
 

@@ -68,6 +68,7 @@ describe('getPublicOrderView', () => {
       timeline: [{ status: 'NEW', at: expect.any(String) }],
       cupsDone: 0,
       cupsTotal: 2,
+      openRequests: [],
     })
 
     expect(findForbiddenKeys(view)).toEqual([])

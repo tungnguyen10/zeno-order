@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { newLineFromProduct } from '~/utils/cart-storage'
+import { cartQuantityByProduct, plainLineOf } from '~/utils/menu-cart'
 import { takePendingReorder } from '~/utils/pending-reorder'
 import { groupByCategory } from '#shared/menu-groups'
 import { filterProducts, shouldShowSearch } from '#shared/menu-search'
@@ -74,15 +75,40 @@ watch(slug, () => {
 })
 const searching = computed(() => query.value.trim().length > 0)
 
+// Thanh danh mục sáng theo phần khách đang xem, không chỉ khi bấm.
+const sectionIds = computed(() => sections.value.map(section => `cat-${section.id ?? 'other'}`))
+const spy = useScrollSpy(sectionIds)
+const activeChip = computed(() => {
+  const id = spy.active.value
+  if (!id) return undefined
+  const key = id.slice('cat-'.length)
+  return key === 'other' ? null : key
+})
+
 function scrollToSection(id: string | null) {
-  document.getElementById(`cat-${id ?? 'other'}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const target = `cat-${id ?? 'other'}`
+  spy.pick(target)
+  document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
+
+const inCart = computed(() => cartQuantityByProduct(cart.ready.value ? cart.lines.value : []))
+
+// Panel giỏ hàng bên phải chỉ có trên màn rộng (iPad ngang, máy tính): chỉ mount khi đủ rộng để không lặp nội dung trên điện thoại.
+const wide = ref(false)
+let wideQuery: MediaQueryList | undefined
+const onWideChange = () => { wide.value = wideQuery?.matches ?? false }
+onMounted(() => {
+  wideQuery = window.matchMedia('(min-width: 1024px)')
+  onWideChange()
+  wideQuery.addEventListener('change', onWideChange)
+})
+onBeforeUnmount(() => wideQuery?.removeEventListener('change', onWideChange))
 
 function onAdd(product: PublicProduct) {
   if (!product.isAvailable || !canOrder.value) return
   if (product.optionGroups.length === 0) {
+    // Không hiện thông báo "Đã thêm": thẻ món đổi thành bộ − 1 + và thanh giỏ nảy nhẹ là đủ.
     cart.add(newLineFromProduct(product, { optionValueIds: [], quantity: 1 }))
-    toast.add({ color: 'success', title: `Đã thêm ${product.name}` })
     return
   }
   sheetProduct.value = product
@@ -94,7 +120,11 @@ function onSheetAdd(payload: { valueIds: string[], quantity: number, note?: stri
   if (!product) return
   cart.add(newLineFromProduct(product, { optionValueIds: payload.valueIds, quantity: payload.quantity, note: payload.note }))
   sheetOpen.value = false
-  toast.add({ color: 'success', title: `Đã thêm ${product.name}` })
+}
+
+function onDecrement(product: PublicProduct) {
+  const line = plainLineOf(cart.lines.value, product.id)
+  if (line) cart.setQuantity(line.lineId, line.quantity - 1)
 }
 watch([() => menu.value?.products, () => cart.ready.value], ([products, ready]) => {
   if (products && ready) cart.reconcile(products)
@@ -123,7 +153,8 @@ async function refreshAll() {
 </script>
 
 <template>
-  <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-5 px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top))] lg:max-w-5xl">
+  <div class="mx-auto w-full max-w-2xl px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top))] lg:grid lg:max-w-7xl lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div class="flex min-h-dvh min-w-0 flex-col gap-5">
     <ZAlert v-if="error" color="error" title="Không tải được menu">
       <template #actions>
         <ZButton variant="secondary" size="sm" icon="i-lucide-refresh-cw" @click="refresh()">Thử lại</ZButton>
@@ -141,16 +172,16 @@ async function refreshAll() {
       <AppEmptyState v-if="menu.products.length === 0" icon="i-lucide-coffee" title="Menu đang được cập nhật" description="Quán đang thêm món. Bạn quay lại sau ít phút nhé." />
       <AppEmptyState v-else-if="searching && sections.length === 0" icon="i-lucide-search-x" title="Không tìm thấy món" description="Thử gõ từ khoá khác, không cần dấu." />
 
-      <MenuCategoryChips v-if="chipItems.length > 1" :items="chipItems" @select="scrollToSection" />
+      <MenuCategoryChips v-if="chipItems.length > 1" :items="chipItems" :active="activeChip" @select="scrollToSection" />
       <section v-for="section in sections" :id="`cat-${section.id ?? 'other'}`" :key="section.id ?? 'other'" class="flex scroll-mt-16 flex-col gap-3">
         <h2 class="text-h3 text-default">{{ section.name }}</h2>
-        <ul class="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3 lg:grid-cols-3">
-          <MenuProductCard v-for="product in section.products" :key="product.id" :product="product" :can-order="canOrder" @add="onAdd" />
+        <ul class="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
+          <MenuProductCard v-for="product in section.products" :key="product.id" :product="product" :can-order="canOrder" :in-cart="inCart.get(product.id) ?? 0" @add="onAdd" @decrement="onDecrement" />
         </ul>
       </section>
 
       <MenuProductSheet v-model:open="sheetOpen" :product="sheetProduct" :can-order="canOrder" @add="onSheetAdd" />
-      <OrderCartBar :key="`bar-${slug}`" :slug="slug" @open="checkoutOpen = true" />
+      <OrderCartBar :key="`bar-${slug}`" class="lg:pe-[22.5rem]" :slug="slug" @open="checkoutOpen = true" />
       <OrderCheckoutSheet
         :key="`checkout-${slug}`"
         v-model:open="checkoutOpen"
@@ -167,5 +198,9 @@ async function refreshAll() {
         @refresh="refreshAll"
       />
     </template>
+    </div>
+    <div v-if="menu && !error && wide" class="hidden lg:block">
+      <OrderCartPanel :key="`panel-${slug}`" :slug="slug" />
+    </div>
   </div>
 </template>

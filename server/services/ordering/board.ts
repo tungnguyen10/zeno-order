@@ -12,6 +12,7 @@ import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBo
 import { listCupProgress } from '../../repositories/cup-progress'
 import { AppError } from '../../utils/errors'
 import { attachCups } from './cups'
+import { listOpenTableRequests } from './table-requests'
 
 const PAGE_SIZE = 30
 const SEARCH_LIMIT = 30
@@ -145,7 +146,7 @@ export async function listBoard(
   const cursor = input.cursor ? decodeCursor(input.cursor) : undefined
 
   const now = new Date()
-  const [rows, counts, newOrderIds, preparingOrderIds, guestCancels] = await Promise.all([
+  const [rows, counts, newOrderIds, preparingOrderIds, guestCancels, tableRequests] = await Promise.all([
     listOrders(db, scope, {
       statuses: TAB_STATUSES[input.tab],
       direction: input.tab === 'other' ? 'desc' : 'asc',
@@ -156,6 +157,7 @@ export async function listBoard(
     listStatusIds(db, scope, 'NEW', NEW_IDS_LIMIT),
     listStatusIds(db, scope, 'PREPARING', PREPARING_IDS_LIMIT),
     listRecentGuestCancels(db, scope, new Date(now.getTime() - GUEST_CANCEL_WINDOW_MS), GUEST_CANCEL_LIMIT),
+    listOpenTableRequests(db, scope, now),
   ])
 
   const hasMore = rows.length > limit
@@ -186,6 +188,7 @@ export async function listBoard(
     newOrderIds,
     preparingOrderIds,
     guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, dailyNumber: row.dailyNumber, at: row.at.toISOString() })),
+    tableRequests,
     serverTime: now.toISOString(),
   }
 }

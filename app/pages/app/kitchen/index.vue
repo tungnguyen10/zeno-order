@@ -11,7 +11,7 @@ const storeId = computed(() => activeStore.value?.id ?? null)
 const kitchen = useKitchenQueue(storeId)
 const { orders, waiting, preparing, done, busyIds, busyCups, callLocked, loading, loadError, stale, hasMore, waitingCount } = kitchen
 const loaded = computed(() => kitchen.lastUpdated.value !== null)
-const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, loaded, kitchen.guestCancels)
+const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, loaded, kitchen.guestCancels, kitchen.tableRequests)
 // Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm) nếu máy này bật trong "Máy in".
 useAutoPrint(storeId, {
   newIds: kitchen.newOrderIds,
@@ -111,6 +111,7 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
     <AppStoreStatusAlert :paused-until="storePause.pausedUntil.value" :now="now" @resume="onPause(0)" />
 
     <ZAlert v-if="stale" color="warning" title="Không cập nhật được, đang thử lại…" />
+    <AppTableRequests :requests="kitchen.tableRequests.value" :now="now" @resolve="kitchen.resolveRequest" />
 
     <div v-if="loading && !anyOrders" class="flex flex-col gap-3" aria-busy="true" aria-label="Đang tải đơn">
       <USkeleton v-for="i in 3" :key="i" class="h-44 w-full rounded-md" />

@@ -45,7 +45,8 @@ export const FULFILLMENT_LABELS: Record<FulfillmentType, string> = {
 }
 
 /** `ITEM_DONE`/`ITEM_UNDONE`: bếp tick/bỏ tick một ly (`metadata: { cupNo, itemId }`), không đổi trạng thái đơn. */
-export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED' | 'CALLED' | 'ITEM_DONE' | 'ITEM_UNDONE'
+/** `TABLE_REQUEST`: khách tại bàn gọi nhân viên hoặc xin thanh toán; `TABLE_REQUEST_DONE`: nhân viên đã xử lý (metadata.requestId). */
+export type OrderEventType = 'STATUS_CHANGED' | 'CANCELLED' | 'PAYMENT_RECORDED' | 'CALLED' | 'ITEM_DONE' | 'ITEM_UNDONE' | 'TABLE_REQUEST' | 'TABLE_REQUEST_DONE'
 
 /** Trạng thái coi như mọi ly đã xong dù không có dòng `order_cup_progress` (bấm "Đã xong" cả đơn, hoặc đơn cũ). */
 export const ALL_CUPS_DONE_STATUSES: readonly OrderStatus[] = ['READY', 'DELIVERING', 'COMPLETED']

@@ -8,6 +8,7 @@ import { orderCupProgress, orderEvents, orderItems, orders, stores } from '../..
 import { AppError } from '../../utils/errors'
 import { hashToken } from '../../utils/tokens'
 import { getActiveQrForOrder } from '../payments/attempts'
+import { openRequestKindsFor } from './table-requests'
 
 // Tokens are 32 random bytes in base64url; anything else cannot match, so skip the database.
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{20,64}$/
@@ -39,6 +40,8 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
       deliveryFeeVnd: orders.deliveryFeeVnd,
       totalVnd: orders.totalVnd,
       createdAt: orders.createdAt,
+      orgId: orders.orgId,
+      tableId: orders.tableId,
       storeName: stores.name,
       storeSlug: stores.slug,
     })
@@ -116,5 +119,8 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
     timeline,
     cupsDone,
     cupsTotal,
+    openRequests: order.fulfillmentType === 'DINE_IN' && order.tableId
+      ? await openRequestKindsFor(db, { orgId: order.orgId, storeId: order.storeId }, order.id)
+      : [],
   }
 }

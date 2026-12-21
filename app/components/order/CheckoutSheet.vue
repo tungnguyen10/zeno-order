@@ -67,7 +67,8 @@ watch(canPayQr, (available) => {
   if (!available) paymentMethod.value = 'PAY_ON_RECEIPT'
 })
 const paymentItems = computed(() => [
-  { value: 'PAY_ON_RECEIPT' as const, label: 'Trả tiền khi nhận món' },
+  // Ngồi tại bàn thì khách dùng xong mới trả: nói thẳng "Trả sau" thay vì "khi nhận món".
+  { value: 'PAY_ON_RECEIPT' as const, label: atTable.value ? 'Trả sau, khi dùng xong' : 'Trả tiền khi nhận món' },
   ...(canPayQr.value ? [{ value: 'BANK_QR' as const, label: 'Chuyển khoản (VietQR)' }] : []),
 ])
 const canSubmit = computed(() => props.acceptingOrders && modes.value.length > 0 && cart.lines.value.length > 0 && !cart.hasStale.value)
@@ -323,6 +324,11 @@ function handleError(err: unknown) {
         <div v-if="modes.length === 0" class="rounded-md bg-(--zeno-surface-inset) p-3 text-sm text-muted">
           Quán chưa mở hình thức nhận món nào. Vui lòng quay lại sau.
         </div>
+
+        <p v-else-if="atTable" class="flex items-center gap-3 rounded-md bg-success/10 px-3 py-2.5 text-sm text-default ring-1 ring-success/30" data-testid="table-strip">
+          <UIcon name="i-lucide-armchair" class="size-5 shrink-0 text-success" />
+          <span>Món sẽ được mang ra <strong class="font-semibold">{{ tableLabel }}</strong></span>
+        </p>
 
         <div v-else role="radiogroup" aria-label="Hình thức nhận món" class="grid gap-2" :class="modes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
           <ZButton

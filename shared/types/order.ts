@@ -1,4 +1,5 @@
 import type { FulfillmentType, OrderStatus, PaymentMethod, PaymentStatus } from '../enums'
+import type { TableRequestKind } from '../table-requests'
 
 export interface OrderItemOptionSnapshot {
   groupId: string
@@ -91,6 +92,8 @@ export interface PublicOrderView {
   /** Số ly đã xong / tổng số ly, để hiện "Đã xong 2/3 ly" khi quán đang làm. */
   cupsDone: number
   cupsTotal: number
+  /** Đơn tại bàn: khách đã gọi nhân viên / xin thanh toán và chưa ai xử lý. Tùy chọn để phản hồi cũ vẫn đọc được. */
+  openRequests?: TableRequestKind[]
 }
 
 export interface PublicOrderStep {

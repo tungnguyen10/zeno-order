@@ -121,9 +121,9 @@ describe('guest edit / cancel on the tracking page', () => {
     expect(mocks.loads).toBeGreaterThan(loadsBefore)
   })
 
-  it('"Đặt thêm món" keeps the table for a dine-in guest', async () => {
+  it('"Gọi thêm món" keeps the table for a dine-in guest', async () => {
     localStorage.setItem('zeno:orders', JSON.stringify([recent]))
     await open(view({ canGuestCancel: false }))
-    expect(screen.getByRole('link', { name: /Đặt thêm món/ }).getAttribute('href')).toBe('/s/coffee?t=tbl_A-1')
+    expect(screen.getByRole('link', { name: /Gọi thêm món/ }).getAttribute('href')).toBe('/s/coffee?t=tbl_A-1')
   })
 })

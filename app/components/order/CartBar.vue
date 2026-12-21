@@ -5,6 +5,20 @@ const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ open: [] }>()
 
 const cart = useCart(props.slug)
+
+// Thêm món thì thanh giỏ nảy nhẹ (thay cho thông báo "Đã thêm" che menu). Người dùng tắt chuyển động thì thôi.
+const bump = ref(false)
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(() => cart.count.value, (next, prev) => {
+  if (!cart.ready.value || prev === undefined || next <= prev) return
+  bump.value = false
+  clearTimeout(timer)
+  requestAnimationFrame(() => {
+    bump.value = true
+    timer = setTimeout(() => { bump.value = false }, 350)
+  })
+})
+onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
@@ -16,8 +30,10 @@ const cart = useCart(props.slug)
       block
       size="lg"
       icon="i-lucide-shopping-bag"
-      class="pointer-events-auto mx-auto max-w-2xl justify-between"
+      class="pointer-events-auto mx-auto max-w-2xl justify-between transition-transform duration-300 motion-reduce:transition-none"
+      :class="{ 'scale-[1.03]': bump }"
       data-testid="cart-bar"
+      :data-bump="bump || undefined"
       :aria-label="`Xem giỏ hàng, ${cart.count.value} món, ${formatVnd(cart.subtotalVnd.value)}`"
       @click="emit('open')"
     >

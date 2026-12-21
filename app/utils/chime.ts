@@ -1,11 +1,13 @@
-/** Distinct tones so staff can tell events apart without looking: new order, guest cancel, order ready. */
-export type ChimePattern = 'new' | 'cancel' | 'ready'
+/** Distinct tones so staff can tell events apart without looking: new order, guest cancel, order ready, a table calling. */
+export type ChimePattern = 'new' | 'cancel' | 'ready' | 'request'
 
 const PATTERNS: Record<ChimePattern, { type: OscillatorType, notes: [hz: number, at: number][], length: number }> = {
   new: { type: 'sine', notes: [[880, 0], [1175, 0.15]], length: 0.45 },
   // Falling pair on a harsher wave: reads as "something was taken away".
   cancel: { type: 'triangle', notes: [[660, 0], [440, 0.18], [330, 0.36]], length: 0.6 },
   ready: { type: 'sine', notes: [[784, 0], [988, 0.15], [1319, 0.3]], length: 0.7 },
+  // Same note twice, like a desk bell: "a table needs you".
+  request: { type: 'square', notes: [[1047, 0], [700, 0.12], [1047, 0.24]], length: 0.5 },
 }
 
 export interface Chime {

@@ -31,3 +31,12 @@ describe('MenuStoreHeader', () => {
     expect(screen.getByText('Bàn 05')).toBeTruthy()
   })
 })
+
+describe('MenuStoreHeader at a table', () => {
+  it('shows a big "Bạn đang ngồi" banner and hides the takeaway / delivery chips', async () => {
+    await renderSuspended(MenuStoreHeader, { props: { name: 'Quán', isAcceptingOrders: true, modes, tableLabel: 'Bàn 05' } })
+    expect(screen.getByTestId('table-banner').textContent).toContain('Bạn đang ngồi')
+    expect(screen.queryByText('Mang đi')).toBeNull()
+    expect(screen.queryByText('Giao hàng')).toBeNull()
+  })
+})

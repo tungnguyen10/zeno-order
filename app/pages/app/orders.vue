@@ -13,7 +13,7 @@ const publicUrl = computed(() => (activeStore.value ? `${config.public.appBaseUr
 const board = useOrderBoard(storeId)
 const search = useOrderSearch(storeId)
 const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds } = board
-const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null), board.guestCancels)
+const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null), board.guestCancels, board.tableRequests)
 
 // Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm), dù đang mở tab nào: đơn không có trong tab thì tải theo ID.
 useAutoPrint(storeId, {
@@ -107,6 +107,7 @@ const EMPTY: Record<string, string> = {
     </section>
 
     <template v-else>
+      <AppTableRequests :requests="board.tableRequests.value" :now="now" @resolve="board.resolveRequest" />
       <AppBoardTabs v-model="tab" :counts="counts" />
 
       <ZAlert v-if="stale" color="warning" title="Không cập nhật được, đang thử lại…" />

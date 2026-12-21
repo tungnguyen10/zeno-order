@@ -1,7 +1,7 @@
 import type { OrderStatus } from '#shared/enums'
 import { CUP_TICK_STATUSES, type BoardTab } from '#shared/order-flow'
 import { shortOrderNumber } from '#shared/order-number'
-import type { BoardOrder, BoardResponse, CupTickResult, GuestCancelNotice } from '#shared/types/orders'
+import type { BoardOrder, BoardResponse, CupTickResult, GuestCancelNotice, TableRequestNotice } from '#shared/types/orders'
 import { applyCupDone, applyStatus, cupKey, emptyCounts, mergePage, shiftCounts, type TabCounts } from '~/utils/order-board'
 import { orderActionToast } from '~/utils/order-view'
 
@@ -20,6 +20,9 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const newOrderIds = ref<string[]>([])
   const preparingOrderIds = ref<string[]>([])
   const guestCancels = ref<GuestCancelNotice[]>([])
+  const tableRequests = ref<TableRequestNotice[]>([])
+  /** Yêu cầu vừa bấm "Xong": ẩn ngay, kể cả khi lượt polling đang chạy dở còn trả về nó. */
+  const resolvedRequests = new Set<string>()
   const nextCursor = ref<string | null>(null)
   const loading = ref(false)
   const loadingMore = ref(false)
@@ -57,6 +60,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     // Server cũ (đang deploy dở) chưa có trường này.
     preparingOrderIds.value = res.preparingOrderIds ?? []
     guestCancels.value = res.guestCancels ?? []
+    tableRequests.value = (res.tableRequests ?? []).filter(request => !resolvedRequests.has(request.id))
     lastUpdated.value = res.serverTime
     stale.value = false
   }
@@ -74,6 +78,8 @@ export function useOrderBoard(storeId: Ref<string | null>) {
       newOrderIds.value = []
       preparingOrderIds.value = []
       guestCancels.value = []
+      tableRequests.value = []
+      resolvedRequests.clear()
       lastUpdated.value = null
       loadedStore = storeId.value
     }
@@ -342,8 +348,23 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     }
   }
 
+  /** Nhân viên đã tới bàn / đã thu tiền: bỏ yêu cầu khỏi danh sách ngay, server ghi nhận sau. */
+  async function resolveRequest(request: TableRequestNotice) {
+    if (!storeId.value || resolvedRequests.has(request.id)) return
+    resolvedRequests.add(request.id)
+    tableRequests.value = tableRequests.value.filter(item => item.id !== request.id)
+    try {
+      await api<unknown>(`/api/stores/${storeId.value}/table-requests/${request.id}/done`, { method: 'POST' })
+    }
+    catch (err) {
+      resolvedRequests.delete(request.id)
+      toast.add(orderActionToast(err))
+      await refresh(true)
+    }
+  }
+
   return {
-    tab, orders, counts, newOrderIds, preparingOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, busyCups, callLocked,
-    reload, refresh, loadMore, advance, markPaid, call, tickCup, showCup,
+    tab, orders, counts, newOrderIds, preparingOrderIds, guestCancels, tableRequests, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, busyCups, callLocked,
+    reload, refresh, loadMore, advance, markPaid, call, tickCup, showCup, resolveRequest,
   }
 }
