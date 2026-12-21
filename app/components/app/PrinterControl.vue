@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { PrintMethod } from '~/composables/usePrinter'
+import { ICON_ONLY_NARROW, LABEL_WIDE_ONLY } from '~/utils/kitchen'
 
+// `compact`: dưới 500px bề ngang khung chứa chỉ hiện biểu tượng (tên vẫn đọc được qua aria-label), cho màn bếp trên điện thoại.
+const props = defineProps<{ compact?: boolean }>()
 const printer = usePrinter()
 const open = ref(false)
 
@@ -12,8 +15,8 @@ const methods: { value: PrintMethod, label: string, description: string }[] = [
 
 <template>
   <div>
-    <ZButton variant="ghost" icon="i-lucide-printer" aria-label="Cài đặt in bếp" @click="open = true">
-      Máy in
+    <ZButton variant="ghost" icon="i-lucide-printer" aria-label="Cài đặt in bếp" :class="props.compact ? ICON_ONLY_NARROW : undefined" @click="open = true">
+      <span :class="props.compact ? LABEL_WIDE_ONLY : undefined">Máy in</span>
     </ZButton>
 
     <ZSheet v-model:open="open" title="In bếp" description="Chọn cách in phiếu bếp, tem ly và bật tự động in trên máy này.">

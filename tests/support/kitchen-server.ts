@@ -27,7 +27,16 @@ export function fakeBoardServer(initial: BoardOrder[]) {
     return { id, status: row.status, paymentStatus: row.paymentStatus, cupNo, done, cupsDone: row.cupsDone, cupsTotal: row.cupsTotal }
   }
 
+  const calls: string[] = []
+
   const api = vi.fn(async (url: string, options: { method?: string, query?: { tab?: BoardTab }, body?: Record<string, unknown> } = {}) => {
+    if (options.method === 'POST' && url.endsWith('/call')) {
+      const id = url.split('/').at(-2)!
+      const row = rows.find(item => item.id === id)!
+      if (row.fulfillmentType !== 'PICKUP' || row.status !== 'READY') throw conflict()
+      calls.push(id)
+      return { id, dailyNumber: row.dailyNumber, lastCalledAt: new Date().toISOString() }
+    }
     if (options.method === 'PATCH' && url.includes('/cups/')) {
       const [, id, cupNo] = /\/orders\/([^/]+)\/cups\/(\d+)$/.exec(url)!
       const done = options.body?.done === true
@@ -59,6 +68,8 @@ export function fakeBoardServer(initial: BoardOrder[]) {
     api,
     patches,
     cupPatches,
+    /** Orders whose number was called again ("Gọi lại số"). */
+    calls,
     statusOf: (id: string) => rows.find(row => row.id === id)?.status,
     orderOf: (id: string) => rows.find(row => row.id === id),
     /** Cup ticks wait until the returned function is called: lets a test look at the screen while a tick is in flight. */

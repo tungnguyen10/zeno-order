@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '../../../shared/types/orders'
 import { withCups, type LooseBoardOrder } from '../../support/board-fixtures'
 import {
-  aggregateItems, cupAriaLabel, cupProgressLabel, kitchenActions, mergeKitchenQueue, waitLabel, waitLevel, FINISH_WHOLE_ORDER_LABEL, WAIT_LATE_MIN, WAIT_WARN_MIN,
+  aggregateItems, cupAriaLabel, cupProgressLabel, itemsLine, kitchenActions, mergeKitchenQueue, waitLabel, waitLevel, FINISH_WHOLE_ORDER_LABEL, WAIT_LATE_MIN, WAIT_WARN_MIN,
 } from '../../../app/utils/kitchen'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
@@ -150,5 +150,12 @@ describe('cup labels', () => {
 
   it('says the progress in words', () => {
     expect(cupProgressLabel({ cupsDone: 3, cupsTotal: 5 })).toBe('3/5 ly xong')
+  })
+})
+
+describe('itemsLine', () => {
+  it('sums up a done order on one line', () => {
+    expect(itemsLine(order({ items: [item({ qty: 2 }), item({ id: 'j', name: 'Bạc xỉu' })] }))).toBe('2× Trà đào · 1× Bạc xỉu')
+    expect(itemsLine({ items: [] })).toBe('')
   })
 })

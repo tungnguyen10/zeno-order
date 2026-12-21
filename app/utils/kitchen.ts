@@ -98,3 +98,18 @@ export function cupAriaLabel(dailyNumber: number, cupNo: number, itemName: strin
 export function cupProgressLabel(order: Pick<BoardOrder, 'cupsDone' | 'cupsTotal'>): string {
   return `${order.cupsDone}/${order.cupsTotal} ly xong`
 }
+
+/** Một dòng tóm tắt món cho phiếu đã xong: "2× Trà đào · 1× Bạc xỉu". */
+export function itemsLine(order: Pick<BoardOrder, 'items'>): string {
+  return order.items.map(item => `${item.qty}× ${item.name}`).join(' · ')
+}
+
+/** Ba cột của màn bếp, theo bước làm. */
+export const KITCHEN_LANES = ['waiting', 'doing', 'done'] as const
+export type KitchenLane = (typeof KITCHEN_LANES)[number]
+export const KITCHEN_LANE_LABELS: Record<KitchenLane, string> = { waiting: 'Chờ làm', doing: 'Đang làm', done: 'Xong' }
+
+/** Nút đầu trang bếp: dưới 500px bề ngang khung chứa chỉ còn biểu tượng 44px, để cả hàng nút nằm gọn một dòng. */
+export const ICON_ONLY_NARROW = '@max-[499px]:min-w-11 @max-[499px]:px-0'
+/** Tên nút ẩn khi hẹp (vẫn là tên đọc của nút cho trình đọc màn hình). */
+export const LABEL_WIDE_ONLY = 'sr-only @min-[500px]:not-sr-only'

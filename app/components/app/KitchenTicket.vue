@@ -14,8 +14,11 @@ const level = computed(() => waitLevel(props.order.createdAt, props.now))
 const actions = computed(() => kitchenActions(props.order))
 const where = computed(() => orderPlaceLabel(props.order))
 const callNumber = computed(() => shortOrderNumber(props.order.dailyNumber))
-// Ô tick chỉ bấm được khi đơn còn ở bếp; đơn đã xong vẫn hiện ly (đều xong) nhưng chỉ để xem.
-const tickable = computed(() => CUP_TICK_STATUSES.includes(props.order.status))
+// Đơn ở cột "Chờ làm" chỉ hiện món, không có ô tick: bấm "Bắt đầu làm" để đơn sang cột "Đang làm" rồi mới tick từng ly,
+// nên thẻ không nhảy cột giữa lúc đang tick. Đơn đã xong vẫn hiện ly (đều xong) nhưng chỉ để xem.
+const showCups = computed(() => props.order.status !== 'NEW')
+const tickable = computed(() => showCups.value && CUP_TICK_STATUSES.includes(props.order.status))
+const cupsLabel = computed(() => (showCups.value ? cupProgressLabel(props.order) : `${props.order.cupsTotal} ly`))
 const cupPending = (cupNo: number) => props.busyCups?.has(cupKey(props.order.id, cupNo)) ?? false
 // Đang chờ server cho một ly: tạm khóa nút cả đơn, để "Xong cả đơn" không chạy đua với lần tick đó.
 const anyCupPending = computed(() => props.order.items.some(item => item.cups.some(cup => cupPending(cup.cupNo))))
@@ -26,8 +29,9 @@ function toggle(cupNo: number, done: boolean) {
   emit('tickCup', cupNo, !done)
 }
 
-const BAR: Record<WaitLevel, string> = { ok: 'bg-success', warn: 'bg-warning', late: 'bg-error' }
-const BADGE = { ok: 'success', warn: 'warning', late: 'error' } as const
+// Mức "ổn" dùng màu trung tính: màu xanh lá dành cho cột "Xong", chỉ chờ lâu mới đổi màu cảnh báo.
+const BAR: Record<WaitLevel, string> = { ok: 'bg-accented', warn: 'bg-warning', late: 'bg-error' }
+const BADGE = { ok: 'neutral', warn: 'warning', late: 'error' } as const
 const CUP_BASE = 'rounded-md border-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed'
 const CUP_DONE = 'border-emerald-600 bg-emerald-100 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-400/15 dark:text-emerald-100'
 const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
@@ -41,7 +45,7 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
         <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span class="font-mono text-3xl font-semibold text-default @min-[420px]:text-4xl" data-testid="ticket-number">{{ callNumber }}</span>
-            <span v-if="order.cupsTotal > 0" class="whitespace-nowrap text-base font-medium text-muted" data-testid="ticket-cups">{{ cupProgressLabel(order) }}</span>
+            <span v-if="order.cupsTotal > 0" class="whitespace-nowrap text-base font-medium text-muted" data-testid="ticket-cups">{{ cupsLabel }}</span>
           </span>
           <span class="flex flex-wrap items-center gap-2">
             <ZBadge v-if="order.status === 'PREPARING'" class="whitespace-nowrap" status="info" size="sm">Đang làm</ZBadge>
@@ -56,7 +60,7 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
           <li v-for="item in order.items" :key="item.id" class="text-lg text-default @min-[420px]:text-xl">
             <!-- Dòng chỉ một ly: cả dòng là ô tick, vùng chạm lớn nhất có thể. -->
             <button
-              v-if="item.cups.length === 1"
+              v-if="showCups && item.cups.length === 1"
               type="button"
               role="checkbox"
               :aria-checked="item.cups[0]!.done"
@@ -83,7 +87,7 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
               <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
               <span v-if="item.options.length" class="block text-sm text-muted @min-[420px]:text-base">{{ item.options.join(', ') }}</span>
               <span v-if="item.note" class="block text-sm font-medium text-amber-800 @min-[420px]:text-base dark:text-amber-200">Ghi chú: {{ item.note }}</span>
-              <span v-if="item.cups.length" class="mt-2 flex flex-wrap gap-2" role="group" :aria-label="`Các ly ${item.name}`">
+              <span v-if="showCups && item.cups.length" class="mt-2 flex flex-wrap gap-2" role="group" :aria-label="`Các ly ${item.name}`">
                 <button
                   v-for="cup in item.cups"
                   :key="cup.cupNo"
@@ -111,11 +115,12 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
         </p>
 
         <!-- In tem nằm giữa ô tick và nút cả đơn: không gộp với ô tick (bấm ô là đánh dấu xong). -->
-        <div v-if="tickable && order.cupsTotal > 0" class="grid grid-cols-2 gap-2">
-          <ZButton variant="secondary" icon="i-lucide-printer" block @click="emit('printLabels')">
+        <!-- Phiếu hẹp (cột bếp trên tablet): hai nút xuống hai dòng thay vì gãy chữ. -->
+        <div v-if="tickable && order.cupsTotal > 0" class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
+          <ZButton class="whitespace-nowrap" variant="secondary" icon="i-lucide-printer" block @click="emit('printLabels')">
             In tem
           </ZButton>
-          <ZButton variant="ghost" icon="i-lucide-rotate-ccw" block @click="emit('reprintLabels')">
+          <ZButton class="whitespace-nowrap" variant="ghost" icon="i-lucide-rotate-ccw" block @click="emit('reprintLabels')">
             In lại tem
           </ZButton>
         </div>

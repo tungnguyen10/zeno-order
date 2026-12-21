@@ -61,8 +61,29 @@ describe('KitchenTicket', () => {
     await renderSuspended(KitchenTicket, { props: { order: order(), busy: true, now: NOW } })
     expect((screen.getByRole('button', { name: /Bắt đầu làm/ }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('holds the cups of an order in progress while it is being updated', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), busy: true, now: NOW } })
     // Cups wait too: the order is about to change under them.
     for (const cup of screen.getAllByRole('checkbox')) expect((cup as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows a waiting order as a plain list with its cup count: cups are ticked once it is started', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(screen.getByTestId('ticket-cups').textContent).toBe('7 ly')
+    expect(screen.getByText(/Bánh mì/)).toBeTruthy()
+    expect(screen.getByText('Ghi chú: ít đá')).toBeTruthy()
+    // Labels come with starting the order (auto-print) or from the in-progress card.
+    expect(screen.queryByRole('button', { name: 'In tem' })).toBeNull()
+  })
+
+  it('uses a neutral mark for a fresh order: green belongs to the "Xong" column', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    const bar = screen.getByTestId('kitchen-ticket-K7M2PQ').querySelector('span[aria-hidden="true"]')!
+    expect(bar.className).toContain('bg-accented')
+    expect(bar.className).not.toContain('bg-success')
   })
 
   it('shows the delivery ward for delivery orders and no buttons for orders already ready', async () => {
@@ -90,7 +111,7 @@ describe('KitchenTicket cups', () => {
   const cupState = () => screen.getAllByRole('checkbox').map(cup => [cup.getAttribute('aria-label'), cup.getAttribute('aria-checked')])
 
   it('gives every cup its own box, numbered across the order, with a name that says the code, dish and state', async () => {
-    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW } })
     expect(cupState()).toEqual([
       ['Ly 0042-1, Trà đào, chưa xong', 'false'],
       ['Ly 0042-2, Trà đào, chưa xong', 'false'],
@@ -107,7 +128,7 @@ describe('KitchenTicket cups', () => {
   })
 
   it('makes the whole line the box when the line has a single cup', async () => {
-    await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW } })
     const bread = screen.getByRole('checkbox', { name: 'Ly 0042-3, Bánh mì, chưa xong' })
     expect(bread.textContent).toContain('Bánh mì')
     expect(screen.queryByRole('group', { name: 'Các ly Bánh mì' })).toBeNull()
@@ -135,7 +156,7 @@ describe('KitchenTicket cups', () => {
   })
 
   it('passes a second tap on a cup still waiting for the server along, and holds the order buttons meanwhile', async () => {
-    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW, busyCups: new Set(['o1#2']) } })
+    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW, busyCups: new Set(['o1#2']) } })
     const pending = screen.getByRole('checkbox', { name: /0042-2/ })
     expect(pending.getAttribute('aria-busy')).toBe('true')
     // The board queues it (last tap wins), so a mistaken tick can be undone at once.
@@ -143,7 +164,6 @@ describe('KitchenTicket cups', () => {
     await fireEvent.click(screen.getByRole('checkbox', { name: /0042-1/ }))
     expect(emitted().tickCup).toEqual([[2, true], [1, true]])
     expect((screen.getByRole('button', { name: 'Xong cả đơn' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'Bắt đầu làm' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('keeps the order buttons usable when the pending cup belongs to another order', async () => {
@@ -154,7 +174,7 @@ describe('KitchenTicket cups', () => {
 
 describe('KitchenTicket labels', () => {
   it('offers printing and reprinting labels apart from the cup boxes', async () => {
-    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
+    const { emitted } = await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW } })
     await fireEvent.click(screen.getByRole('button', { name: 'In tem' }))
     await fireEvent.click(screen.getByRole('button', { name: 'In lại tem' }))
     expect(emitted().printLabels).toEqual([[]])
