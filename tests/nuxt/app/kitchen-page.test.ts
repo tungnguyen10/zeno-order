@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { BoardOrder } from '#shared/types/orders'
 import { withCups } from '../../support/board-fixtures'
-import KitchenPage from '~/pages/app/kitchen.vue'
+import KitchenPage from '~/pages/app/kitchen/index.vue'
 import { fakeBoardServer } from '../../support/kitchen-server'
 
 const mocks = vi.hoisted(() => ({

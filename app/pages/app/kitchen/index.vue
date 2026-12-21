@@ -76,6 +76,10 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
         <ZButton variant="secondary" icon="i-lucide-megaphone" to="/app/call" :class="ICON_ONLY_NARROW">
           <span :class="LABEL_WIDE_ONLY">Màn hình gọi số</span>
         </ZButton>
+        <!-- TV chỉ để xem cho rõ từ xa; trên TV gõ địa chỉ ngắn /tv. Điện thoại hẹp thì ẩn để hàng nút không xuống dòng. -->
+        <ZButton variant="secondary" icon="i-lucide-tv" to="/app/kitchen/tv" target="_blank" class="@max-[499px]:hidden" aria-label="Màn hình TV (mở tab mới)">
+          Màn hình TV
+        </ZButton>
         <ZButton variant="secondary" icon="i-lucide-ban" :class="ICON_ONLY_NARROW" @click="availabilityOpen = true">
           <span :class="LABEL_WIDE_ONLY">Hết món</span>
         </ZButton>
