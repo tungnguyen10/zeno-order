@@ -5,7 +5,7 @@ import type { TableRequestNotice } from '#shared/types/orders'
 
 // Bàn đang gọi nhân viên / xin thanh toán: nằm trên đầu bảng đơn tới khi có người bấm "Xong" (khác toast, không tự mất).
 const props = defineProps<{ requests: TableRequestNotice[], now: number }>()
-defineEmits<{ resolve: [request: TableRequestNotice] }>()
+defineEmits<{ resolve: [request: TableRequestNotice], collect: [request: TableRequestNotice] }>()
 
 function ago(at: string): string {
   const minutes = Math.max(0, Math.floor((props.now - new Date(at).getTime()) / 60_000))
@@ -33,6 +33,15 @@ function ago(at: string): string {
           <span class="break-words font-semibold text-default">{{ request.tableName ?? 'Khách tại bàn' }} {{ TABLE_REQUEST_LABELS[request.kind] }}</span>
           <span class="text-sm text-muted">Đơn <span class="font-mono">{{ shortOrderNumber(request.dailyNumber) }}</span> · {{ ago(request.at) }}</span>
         </p>
+        <ZButton
+          v-if="request.kind === 'BILL'"
+          icon="i-lucide-banknote"
+          :aria-label="`Thu tiền ${request.tableName ?? 'khách'}`"
+          :data-testid="`table-request-collect`"
+          @click="$emit('collect', request)"
+        >
+          Thu tiền
+        </ZButton>
         <ZButton variant="secondary" icon="i-lucide-check" :aria-label="`Xong: ${request.tableName ?? 'khách'} ${TABLE_REQUEST_LABELS[request.kind]}`" @click="$emit('resolve', request)">
           Xong
         </ZButton>

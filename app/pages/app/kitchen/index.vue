@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { OrderStatus } from '#shared/enums'
 import type { BoardOrder } from '#shared/types/orders'
-import { aggregateItems, ICON_ONLY_NARROW, KITCHEN_LANE_LABELS, KITCHEN_LANES, LABEL_WIDE_ONLY, type KitchenLane } from '~/utils/kitchen'
+import { aggregateItems, DONE_RECENT_MIN, ICON_ONLY_NARROW, KITCHEN_LANE_LABELS, KITCHEN_LANES, LABEL_WIDE_ONLY, splitDone, ticketWeight, type KitchenLane } from '~/utils/kitchen'
 
 definePageMeta({ layout: 'owner', middleware: ['auth', 'has-store'], wide: true })
 
@@ -47,6 +47,9 @@ useHead(() => ({ title: waitingCount.value > 0 ? `(${waitingCount.value}) Bếp`
 
 const totals = computed(() => aggregateItems(orders.value))
 const availabilityOpen = ref(false)
+// Bàn xin thanh toán: thu tiền cả bàn ngay từ màn bếp (quán nhỏ, người đứng bếp cũng thu tiền).
+const billOrderId = ref<string | null>(null)
+watch(storeId, () => { billOrderId.value = null })
 
 // Ba cột theo bước làm. Khung hẹp (điện thoại) chỉ hiện một cột, chọn bằng tab; từ 500px hai cột "Chờ làm" | "Đang làm"
 // với dải "Xong" phía trên; từ 880px đủ ba cột.
@@ -66,7 +69,15 @@ function advance(order: BoardOrder, status: OrderStatus) {
   if (status === 'PREPARING') lane.value = 'doing'
   return kitchen.advance(order, status)
 }
-const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))]'
+
+// Gọn / Đầy đủ: mỗi máy nhớ lựa chọn riêng (máy tablet ở quầy có thể muốn thấy nhiều đơn hơn điện thoại).
+const { compact, toggleDensity } = useKitchenDensity()
+const weigh = (order: BoardOrder) => ticketWeight(order, compact.value)
+
+// Cột "Xong" chỉ bày các đơn vừa xong; đơn xong quá 15 phút thu gọn lại (vẫn chờ giao, bấm để xem).
+const doneSplit = computed(() => splitDone(done.value, now.value))
+const showOlderDone = ref(false)
+const doneShown = computed(() => (showOlderDone.value ? done.value : doneSplit.value.recent))
 </script>
 
 <template>
@@ -85,6 +96,17 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
         </ZButton>
         <ZButton variant="secondary" icon="i-lucide-pause" :class="ICON_ONLY_NARROW" @click="pauseOpen = true">
           <span :class="LABEL_WIDE_ONLY">Tạm ngưng</span>
+        </ZButton>
+        <ZButton
+          variant="ghost"
+          :icon="compact ? 'i-lucide-rows-4' : 'i-lucide-rows-2'"
+          :aria-pressed="compact"
+          class="@max-[499px]:hidden"
+          :aria-label="compact ? 'Đang xem gọn, bấm để xem đầy đủ' : 'Đang xem đầy đủ, bấm để xem gọn'"
+          data-testid="kitchen-density"
+          @click="toggleDensity()"
+        >
+          {{ compact ? 'Xem gọn' : 'Xem đầy đủ' }}
         </ZButton>
         <AppPrinterControl compact />
         <ZButton
@@ -111,7 +133,7 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
     <AppStoreStatusAlert :paused-until="storePause.pausedUntil.value" :now="now" @resume="onPause(0)" />
 
     <ZAlert v-if="stale" color="warning" title="Không cập nhật được, đang thử lại…" />
-    <AppTableRequests :requests="kitchen.tableRequests.value" :now="now" @resolve="kitchen.resolveRequest" />
+    <AppTableRequests :requests="kitchen.tableRequests.value" :now="now" @resolve="kitchen.resolveRequest" @collect="request => billOrderId = request.orderId" />
 
     <div v-if="loading && !anyOrders" class="flex flex-col gap-3" aria-busy="true" aria-label="Đang tải đơn">
       <USkeleton v-for="i in 3" :key="i" class="h-44 w-full rounded-md" />
@@ -135,25 +157,27 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
 
       <div class="grid items-start gap-3 @min-[500px]:grid-cols-2 @min-[880px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(15rem,0.7fr)]">
         <AppKitchenColumn lane="waiting" :count="waiting.length" empty-text="Chưa có đơn mới." :class="laneVisibility('waiting')">
-          <ul :class="TICKET_GRID" aria-label="Đơn chờ làm">
-            <li v-for="order in waiting" :key="order.id">
+          <AppKitchenMasonry :items="waiting" :weight="weigh" label="Đơn chờ làm">
+            <template #item="{ item: order }">
               <AppKitchenTicket
                 :order="order"
                 :now="now"
+                :compact="compact"
                 :busy="busyIds.has(order.id)"
                 :busy-cups="busyCups"
                 @advance="status => advance(order, status)"
               />
-            </li>
-          </ul>
+            </template>
+          </AppKitchenMasonry>
         </AppKitchenColumn>
 
         <AppKitchenColumn lane="doing" :count="preparing.length" empty-text="Chưa có đơn đang làm." :class="laneVisibility('doing')">
-          <ul :class="TICKET_GRID" aria-label="Đơn đang làm">
-            <li v-for="order in preparing" :key="order.id">
+          <AppKitchenMasonry :items="preparing" :weight="weigh" label="Đơn đang làm">
+            <template #item="{ item: order }">
               <AppKitchenTicket
                 :order="order"
                 :now="now"
+                :compact="compact"
                 :busy="busyIds.has(order.id)"
                 :busy-cups="busyCups"
                 @advance="status => advance(order, status)"
@@ -161,8 +185,8 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
                 @print-labels="labels.printAll(order)"
                 @reprint-labels="reprintOrder = order"
               />
-            </li>
-          </ul>
+            </template>
+          </AppKitchenMasonry>
         </AppKitchenColumn>
 
         <!-- Hai cột: "Xong" thành dải ngang phía trên, cuộn ngang. Ba cột: cột hẹp bên phải. -->
@@ -173,10 +197,26 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
           :class="[laneVisibility('done'), '@min-[500px]:@max-[879px]:order-first @min-[500px]:@max-[879px]:col-span-2']"
         >
           <ul class="flex flex-col gap-2 @min-[500px]:@max-[879px]:flex-row @min-[500px]:@max-[879px]:overflow-x-auto @min-[500px]:@max-[879px]:pb-1" aria-label="Đơn xong, chờ giao">
-            <li v-for="order in done" :key="order.id" class="@min-[500px]:@max-[879px]:w-56 @min-[500px]:@max-[879px]:shrink-0">
-              <AppKitchenDoneTicket :order="order" :call-locked="callLocked.has(order.id)" @call="kitchen.call(order)" />
+            <li v-for="order in doneShown" :key="order.id" class="@min-[500px]:@max-[879px]:w-56 @min-[500px]:@max-[879px]:shrink-0">
+              <AppKitchenDoneTicket :order="order" :now="now" :call-locked="callLocked.has(order.id)" @call="kitchen.call(order)" />
             </li>
           </ul>
+          <p v-if="done.length > 0 && doneSplit.recent.length === 0 && !showOlderDone" class="px-1 py-3 text-center text-sm text-muted">
+            Không có đơn nào vừa xong trong {{ DONE_RECENT_MIN }} phút qua.
+          </p>
+          <ZButton
+            v-if="doneSplit.older.length > 0"
+            class="mt-2"
+            variant="ghost"
+            size="sm"
+            block
+            :icon="showOlderDone ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+            :aria-expanded="showOlderDone"
+            data-testid="kitchen-done-older"
+            @click="showOlderDone = !showOlderDone"
+          >
+            {{ showOlderDone ? 'Ẩn đơn xong lâu' : `${doneSplit.older.length} đơn xong hơn ${DONE_RECENT_MIN} phút, chưa giao` }}
+          </ZButton>
         </AppKitchenColumn>
       </div>
 
@@ -191,6 +231,7 @@ const TICKET_GRID = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,15re
     </ZCard>
 
     <AppAvailabilitySheet v-model:open="availabilityOpen" :store-id="storeId" />
+    <AppTableBillSheet :store-id="storeId" :order-id="billOrderId" @close="billOrderId = null" @paid="kitchen.refresh(true)" />
     <AppCupReprintSheet v-model:open="reprintOpen" :order="reprintOrder" />
     <AppPauseSheet v-model:open="pauseOpen" :paused-until="storePause.pausedUntil.value" :now="now" :saving="storePause.saving.value" @pause="onPause" />
   </div>

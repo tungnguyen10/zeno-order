@@ -33,7 +33,16 @@ watch([storeId, tab], () => void board.reload(), { immediate: true })
 useHead(() => ({ title: counts.value.new > 0 ? `(${counts.value.new}) Đơn hàng` : 'Đơn hàng' }))
 
 const detailId = ref<string | null>(null)
-watch(storeId, () => { detailId.value = null })
+// Phiếu thu cả bàn: mở từ yêu cầu "xin thanh toán" hoặc từ chi tiết một đơn tại bàn (theo một đơn bất kỳ của bàn).
+const billOrderId = ref<string | null>(null)
+watch(storeId, () => {
+  detailId.value = null
+  billOrderId.value = null
+})
+function openTableBill(orderId: string) {
+  detailId.value = null
+  billOrderId.value = orderId
+}
 const nothingAtAll = computed(() => Object.values(counts.value).every(count => count === 0) && orders.value.length === 0)
 const EMPTY: Record<string, string> = {
   new: 'Chưa có đơn mới',
@@ -107,7 +116,7 @@ const EMPTY: Record<string, string> = {
     </section>
 
     <template v-else>
-      <AppTableRequests :requests="board.tableRequests.value" :now="now" @resolve="board.resolveRequest" />
+      <AppTableRequests :requests="board.tableRequests.value" :now="now" @resolve="board.resolveRequest" @collect="request => openTableBill(request.orderId)" />
       <AppBoardTabs v-model="tab" :counts="counts" />
 
       <ZAlert v-if="stale" color="warning" title="Không cập nhật được, đang thử lại…" />
@@ -167,6 +176,8 @@ const EMPTY: Record<string, string> = {
       :role="role"
       @close="detailId = null"
       @changed="board.refresh(true); search.refresh()"
+      @collect-table="openTableBill"
     />
+    <AppTableBillSheet :store-id="storeId" :order-id="billOrderId" @close="billOrderId = null" @paid="board.refresh(true); search.refresh()" />
   </div>
 </template>

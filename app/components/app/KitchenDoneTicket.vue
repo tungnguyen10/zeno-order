@@ -2,13 +2,16 @@
 import { STATUS_LABELS } from '#shared/order-flow'
 import { shortOrderNumber } from '#shared/order-number'
 import type { BoardOrder } from '#shared/types/orders'
-import { itemsLine } from '~/utils/kitchen'
+import { readyWaitLabel } from '~/utils/call-board'
+import { itemsLine, waitMinutes } from '~/utils/kitchen'
 import { orderPlaceLabel } from '~/utils/order-view'
 
-const props = defineProps<{ order: BoardOrder, callLocked?: boolean }>()
+const props = defineProps<{ order: BoardOrder, callLocked?: boolean, now?: number }>()
 const emit = defineEmits<{ call: [] }>()
 
 const callNumber = computed(() => shortOrderNumber(props.order.dailyNumber))
+// "Xong 3 phút trước": bếp biết đơn đã nằm chờ giao bao lâu (giờ xong do server trả, không có thì thôi).
+const doneAgo = computed(() => (props.order.readyAt && props.now ? readyWaitLabel(waitMinutes(props.order.readyAt, props.now)) : null))
 // Màn gọi số chỉ gọi đơn mang đi đang chờ khách lấy.
 const canCall = computed(() => props.order.fulfillmentType === 'PICKUP' && props.order.status === 'READY')
 </script>
@@ -22,6 +25,7 @@ const canCall = computed(() => props.order.fulfillmentType === 'PICKUP' && props
       </ZBadge>
     </header>
     <p class="text-base font-medium text-default">{{ orderPlaceLabel(order) }}</p>
+    <p v-if="doneAgo" class="text-sm text-muted" data-testid="done-ago">{{ doneAgo }}</p>
     <p class="line-clamp-2 text-sm text-muted">{{ itemsLine(order) }}</p>
     <ZButton
       v-if="canCall"

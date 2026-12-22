@@ -30,7 +30,7 @@ export function securityHeaders(path: string, env = process.env): Record<string,
     ].join('; '),
   }
   if (env.NODE_ENV === 'production') headers['Strict-Transport-Security'] = 'max-age=31536000'
-  if (/^\/(?:api|app|o|invite|login|signup|onboarding)(?:\/|$)/.test(path.toLowerCase())) {
+  if (/^\/(?:api|app|o|tv|invite|login|signup|onboarding)(?:\/|$)/.test(path.toLowerCase())) {
     headers['Cache-Control'] = 'no-store'
     headers['X-Robots-Tag'] = 'noindex, nofollow'
   }

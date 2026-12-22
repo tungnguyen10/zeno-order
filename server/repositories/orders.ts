@@ -168,6 +168,22 @@ export async function listLatestCancelEvents(db: DbOrTx, scope: OrderScope, orde
   return new Map(rows.map(row => [row.orderId, { eventType: row.eventType, metadata: row.metadata }]))
 }
 
+/** Lần gần nhất mỗi đơn sang READY (bếp báo xong), cho cột "Xong" của màn bếp. Một truy vấn gộp cho cả trang. */
+export async function listLatestReadyAt(db: DbOrTx, scope: OrderScope, orderIds: string[]): Promise<Map<string, Date>> {
+  if (orderIds.length === 0) return new Map()
+  const rows = await db
+    .selectDistinctOn([orderEvents.orderId], { orderId: orderEvents.orderId, at: orderEvents.createdAt })
+    .from(orderEvents)
+    .where(and(
+      eq(orderEvents.orgId, scope.orgId),
+      eq(orderEvents.storeId, scope.storeId),
+      inArray(orderEvents.orderId, orderIds),
+      eq(orderEvents.toState, 'READY'),
+    ))
+    .orderBy(orderEvents.orderId, desc(orderEvents.createdAt), desc(orderEvents.id))
+  return new Map(rows.map(row => [row.orderId, row.at]))
+}
+
 /** Điều kiện tìm lịch sử đơn đã được phân loại sẵn (`parseOrderQuery`); mọi giá trị đều qua tham số, không ghép chuỗi. */
 export type OrderSearchFilter =
   /** Số có mã cửa hàng: khớp nguyên chuỗi, nên mã của cửa hàng khác không ra kết quả. */

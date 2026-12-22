@@ -93,7 +93,8 @@ function scrollToSection(id: string | null) {
 
 const inCart = computed(() => cartQuantityByProduct(cart.ready.value ? cart.lines.value : []))
 
-// Panel giỏ hàng bên phải chỉ có trên màn rộng (iPad ngang, máy tính): chỉ mount khi đủ rộng để không lặp nội dung trên điện thoại.
+// Màn rộng (iPad ngang, máy tính): danh mục thành cột dọc bên trái, giỏ hàng thành panel bên phải có nút đặt món.
+// Chỉ mount khi đủ rộng để không lặp nội dung (và tên nút) trên điện thoại.
 const wide = ref(false)
 let wideQuery: MediaQueryList | undefined
 const onWideChange = () => { wide.value = wideQuery?.matches ?? false }
@@ -103,6 +104,8 @@ onMounted(() => {
   wideQuery.addEventListener('change', onWideChange)
 })
 onBeforeUnmount(() => wideQuery?.removeEventListener('change', onWideChange))
+const showChips = computed(() => chipItems.value.length > 1)
+const rail = computed(() => wide.value && showChips.value)
 
 function onAdd(product: PublicProduct) {
   if (!product.isAvailable || !canOrder.value) return
@@ -153,8 +156,15 @@ async function refreshAll() {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-2xl px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top))] lg:grid lg:max-w-7xl lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-6 lg:pb-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
-    <div class="flex min-h-dvh min-w-0 flex-col gap-5">
+  <div
+    class="mx-auto w-full max-w-2xl px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top))] lg:grid lg:max-w-7xl lg:items-start lg:gap-6 lg:pb-10"
+    :class="rail ? 'lg:grid-cols-[10.5rem_minmax(0,1fr)_20rem] xl:grid-cols-[12rem_minmax(0,1fr)_22rem]' : 'lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]'"
+  >
+    <!-- Cột hai bên kéo hết chiều cao hàng (self-stretch): nếu không, `sticky` bên trong không có chỗ để bám khi cuộn. -->
+    <div v-if="menu && !error && rail" class="hidden pt-1 lg:block lg:self-stretch">
+      <MenuCategoryChips vertical :items="chipItems" :active="activeChip" @select="scrollToSection" />
+    </div>
+    <div class="@container flex min-h-dvh min-w-0 flex-col gap-5">
     <ZAlert v-if="error" color="error" title="Không tải được menu">
       <template #actions>
         <ZButton variant="secondary" size="sm" icon="i-lucide-refresh-cw" @click="refresh()">Thử lại</ZButton>
@@ -172,16 +182,17 @@ async function refreshAll() {
       <AppEmptyState v-if="menu.products.length === 0" icon="i-lucide-coffee" title="Menu đang được cập nhật" description="Quán đang thêm món. Bạn quay lại sau ít phút nhé." />
       <AppEmptyState v-else-if="searching && sections.length === 0" icon="i-lucide-search-x" title="Không tìm thấy món" description="Thử gõ từ khoá khác, không cần dấu." />
 
-      <MenuCategoryChips v-if="chipItems.length > 1" :items="chipItems" :active="activeChip" @select="scrollToSection" />
+      <MenuCategoryChips v-if="showChips && !rail" :items="chipItems" :active="activeChip" @select="scrollToSection" />
       <section v-for="section in sections" :id="`cat-${section.id ?? 'other'}`" :key="section.id ?? 'other'" class="flex scroll-mt-16 flex-col gap-3">
         <h2 class="text-h3 text-default">{{ section.name }}</h2>
-        <ul class="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
+        <!-- Số cột món theo bề ngang của cột menu (không theo cả màn), vì cột danh mục và giỏ hàng chiếm chỗ ở màn rộng. -->
+        <ul class="grid grid-cols-1 gap-2 @lg:grid-cols-2 @lg:gap-3 @5xl:grid-cols-3">
           <MenuProductCard v-for="product in section.products" :key="product.id" :product="product" :can-order="canOrder" :in-cart="inCart.get(product.id) ?? 0" @add="onAdd" @decrement="onDecrement" />
         </ul>
       </section>
 
       <MenuProductSheet v-model:open="sheetOpen" :product="sheetProduct" :can-order="canOrder" @add="onSheetAdd" />
-      <OrderCartBar :key="`bar-${slug}`" class="lg:pe-[22.5rem]" :slug="slug" @open="checkoutOpen = true" />
+      <OrderCartBar v-if="!wide" :key="`bar-${slug}`" :slug="slug" @open="checkoutOpen = true" />
       <OrderCheckoutSheet
         :key="`checkout-${slug}`"
         v-model:open="checkoutOpen"
@@ -199,8 +210,8 @@ async function refreshAll() {
       />
     </template>
     </div>
-    <div v-if="menu && !error && wide" class="hidden lg:block">
-      <OrderCartPanel :key="`panel-${slug}`" :slug="slug" />
+    <div v-if="menu && !error && wide" class="hidden lg:block lg:self-stretch">
+      <OrderCartPanel :key="`panel-${slug}`" :slug="slug" @open="checkoutOpen = true" />
     </div>
   </div>
 </template>

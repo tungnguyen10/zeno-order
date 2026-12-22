@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '../../../shared/types/orders'
 import { withCups, type LooseBoardOrder } from '../../support/board-fixtures'
 import {
-  aggregateItems, cupAriaLabel, cupProgressLabel, itemsLine, kitchenActions, mergeKitchenQueue, waitLabel, waitLevel, FINISH_WHOLE_ORDER_LABEL, WAIT_LATE_MIN, WAIT_WARN_MIN,
+  aggregateItems, cupAriaLabel, cupProgressLabel, itemsLine, kitchenActions, masonryColumns, mergeKitchenQueue, splitDone, ticketWeight, waitLabel, waitLevel, DONE_RECENT_MIN, FINISH_WHOLE_ORDER_LABEL, WAIT_LATE_MIN, WAIT_WARN_MIN,
 } from '../../../app/utils/kitchen'
 
 const NOW = Date.parse('2026-12-11T10:00:00Z')
@@ -157,5 +157,50 @@ describe('itemsLine', () => {
   it('sums up a done order on one line', () => {
     expect(itemsLine(order({ items: [item({ qty: 2 }), item({ id: 'j', name: 'Bạc xỉu' })] }))).toBe('2× Trà đào · 1× Bạc xỉu')
     expect(itemsLine({ items: [] })).toBe('')
+  })
+})
+
+describe('splitDone', () => {
+  it('keeps orders done in the last 15 minutes and folds the older ones, in the given order', () => {
+    const orders = [
+      { id: 'a', readyAt: ago(DONE_RECENT_MIN + 5) },
+      { id: 'b', readyAt: ago(DONE_RECENT_MIN, 0) },
+      { id: 'c', readyAt: ago(DONE_RECENT_MIN - 1, 59) },
+      { id: 'd', readyAt: ago(0) },
+    ]
+    const { recent, older } = splitDone(orders, NOW)
+    expect(recent.map(o => o.id)).toEqual(['c', 'd'])
+    expect(older.map(o => o.id)).toEqual(['a', 'b'])
+  })
+
+  it('never hides an order without a usable done time', () => {
+    const { recent, older } = splitDone([{ id: 'a' }, { id: 'b', readyAt: 'not a date' }] as { id: string, readyAt?: string }[], NOW)
+    expect(recent).toHaveLength(2)
+    expect(older).toHaveLength(0)
+  })
+})
+
+describe('masonryColumns', () => {
+  it('deals equal tickets left to right so the oldest stay on the top row', () => {
+    expect(masonryColumns([1, 2, 3, 4, 5], 3)).toEqual([[1, 4], [2, 5], [3]])
+  })
+
+  it('puts the next ticket under the shortest column', () => {
+    const weights: Record<string, number> = { a: 10, b: 2, c: 2, d: 2 }
+    expect(masonryColumns(['a', 'b', 'c', 'd'], 2, id => weights[id]!)).toEqual([['a'], ['b', 'c', 'd']])
+  })
+
+  it('falls back to one column', () => {
+    expect(masonryColumns([1, 2], 0)).toEqual([[1, 2]])
+    expect(masonryColumns([], 2)).toEqual([[], []])
+  })
+})
+
+describe('ticketWeight', () => {
+  it('grows with lines, notes and options, and the compact layout counts options inline', () => {
+    const small = order({ items: [item()] })
+    const big = order({ notes: 'ít ngọt', items: [item({ options: ['L'], note: 'ít đá' }), item({ id: 'j' })] })
+    expect(ticketWeight(big)).toBeGreaterThan(ticketWeight(small))
+    expect(ticketWeight(big, true)).toBe(ticketWeight(big) - 1)
   })
 })

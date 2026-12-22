@@ -56,3 +56,16 @@ export const markPaidSchema = z.object({
   note: z.string().trim().max(200, 'Ghi chú tối đa 200 ký tự').optional(),
 })
 export type MarkPaidInput = z.output<typeof markPaidSchema>
+
+/** Đơn tối đa trong một lần "thu tiền cả bàn" (một bàn hiếm khi quá vài đơn trong một bữa). */
+export const TABLE_BILL_MAX_ORDERS = 30
+
+/**
+ * Thu tiền mặt cả bàn: đúng các đơn nhân viên đang thấy trên phiếu và đúng tổng tiền đó. Bàn vừa có đơn mới hoặc một đơn
+ * vừa được thu riêng thì server từ chối, nhân viên xem lại phiếu rồi thu.
+ */
+export const collectTableBillSchema = z.object({
+  orderIds: z.array(z.uuid()).min(1).max(TABLE_BILL_MAX_ORDERS),
+  expectedTotalVnd: z.number().int().nonnegative(),
+}).strict()
+export type CollectTableBillInput = z.output<typeof collectTableBillSchema>

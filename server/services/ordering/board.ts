@@ -8,7 +8,7 @@ import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
 import { buildOrderFlags, FLAGGED_STATUSES } from '#shared/order-flags'
 import { toVnDate, vnDayRange } from '#shared/vn-date'
-import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findCustomerSummary, findPayment, listEvents, listItems, listLatestCancelEvents, listOrders, listRecentGuestCancels, listStatusIds, searchOrders, type OrderCursor, type OrderRow, type OrderScope, type OrderSearchFilter } from '../../repositories/orders'
+import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBoardRow, findCustomerSummary, findPayment, listEvents, listItems, listLatestCancelEvents, listLatestReadyAt, listOrders, listRecentGuestCancels, listStatusIds, searchOrders, type OrderCursor, type OrderRow, type OrderScope, type OrderSearchFilter } from '../../repositories/orders'
 import { listCupProgress } from '../../repositories/cup-progress'
 import { AppError } from '../../utils/errors'
 import { attachCups } from './cups'
@@ -119,6 +119,14 @@ async function doneCupsFor(db: DbOrTx, scope: OrderScope, rows: OrderRow[]): Pro
 
 const NONE: ReadonlySet<number> = new Set()
 
+/** Trạng thái đã qua bước bếp báo xong nhưng còn ở cột "Xong" của màn bếp (chờ giao khách). */
+const READY_LANE_STATUSES: readonly OrderStatus[] = ['READY', 'DELIVERING']
+
+/** Giờ bếp báo xong của các đơn đang ở cột "Xong" (một truy vấn gộp; trang không có đơn nào như vậy thì không truy vấn). */
+function readyAtFor(db: DbOrTx, scope: OrderScope, rows: OrderRow[]): Promise<Map<string, Date>> {
+  return listLatestReadyAt(db, scope, rows.filter(row => READY_LANE_STATUSES.includes(row.status)).map(row => row.id))
+}
+
 async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, rows: OrderRow[], items: Map<string, BaseItem[]>, now: Date) {
   const open = rows.filter(row => FLAGGED_STATUSES.includes(row.status))
   const tableIds = [...new Set(open.flatMap(row => (row.tableId ? [row.tableId] : [])))]
@@ -165,10 +173,11 @@ export async function listBoard(
   const items = groupItems(await listItems(db, scope, page.map(row => row.order.id)))
   const last = page.at(-1)
   const pageRows = page.map(row => row.order)
-  const [flags, cancelledBy, doneCups] = await Promise.all([
+  const [flags, cancelledBy, doneCups, readyAt] = await Promise.all([
     flagsFor(db, scope, pageRows, items, now),
     cancelledByFor(db, scope, pageRows),
     doneCupsFor(db, scope, pageRows),
+    readyAtFor(db, scope, pageRows),
   ])
 
   return {
@@ -176,6 +185,7 @@ export async function listBoard(
       ...toBoardOrder(row.order, items.get(row.order.id) ?? [], doneCups.get(row.order.id) ?? NONE),
       flags: flags.get(row.order.id) ?? [],
       cancelledBy: cancelledBy.get(row.order.id) ?? null,
+      ...(readyAt.has(row.order.id) ? { readyAt: readyAt.get(row.order.id)!.toISOString() } : {}),
     })),
     nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAtCursor, id: last.order.id }) : null,
     counts: {
@@ -267,4 +277,45 @@ export async function searchStoreOrders(db: DbOrTx, ctx: StoreContext, q: string
   return {
     orders: rows.map(row => ({ ...toBoardOrder(row, items.get(row.id) ?? [], doneCups.get(row.id) ?? NONE), cancelledBy: cancelledBy.get(row.id) ?? null })),
   }
+}
+
+/** Số đơn tối đa mỗi nhóm trên TV bếp mở bằng link (TV tự lật trang; quá số này bếp xem ở trang Đơn hàng). */
+const DISPLAY_LANE_LIMIT = 60
+
+export interface KitchenDisplayLanes {
+  waiting: BoardOrder[]
+  preparing: BoardOrder[]
+  done: BoardOrder[]
+}
+
+/**
+ * Ba cột của bếp cho TV mở bằng link riêng (không đăng nhập): đơn chờ làm, đang làm, đã xong chờ giao, cũ nhất trước.
+ * Không bao giờ trả tên, SĐT hay địa chỉ của khách, cũng không trả cờ cảnh báo (cờ "SĐT hay hủy" là dữ liệu nội bộ).
+ */
+export async function listKitchenDisplay(db: DbOrTx, scope: OrderScope): Promise<KitchenDisplayLanes> {
+  const [cooking, finished] = await Promise.all([
+    listOrders(db, scope, { statuses: ['NEW', 'PREPARING'], direction: 'asc', limit: DISPLAY_LANE_LIMIT }),
+    listOrders(db, scope, { statuses: READY_LANE_STATUSES, direction: 'asc', limit: DISPLAY_LANE_LIMIT }),
+  ])
+  const rows = [...cooking.slice(0, DISPLAY_LANE_LIMIT), ...finished.slice(0, DISPLAY_LANE_LIMIT)].map(row => row.order)
+  const [itemRows, doneCups, readyAt] = await Promise.all([
+    listItems(db, scope, rows.map(row => row.id)),
+    doneCupsFor(db, scope, rows),
+    readyAtFor(db, scope, rows),
+  ])
+  const items = groupItems(itemRows)
+  const view = (row: OrderRow): BoardOrder => ({
+    ...toBoardOrder(row, items.get(row.id) ?? [], doneCups.get(row.id) ?? NONE),
+    customerName: null,
+    customerPhone: null,
+    address: null,
+    ...(readyAt.has(row.id) ? { readyAt: readyAt.get(row.id)!.toISOString() } : {}),
+  })
+  const lanes: KitchenDisplayLanes = { waiting: [], preparing: [], done: [] }
+  for (const row of rows) {
+    if (row.status === 'NEW') lanes.waiting.push(view(row))
+    else if (row.status === 'PREPARING') lanes.preparing.push(view(row))
+    else lanes.done.push(view(row))
+  }
+  return lanes
 }

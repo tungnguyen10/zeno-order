@@ -53,6 +53,44 @@ describe('kitchen page', { timeout: 30_000 }, () => {
     expect(screen.getByText('6 phần')).toBeTruthy()
   })
 
+  it('folds orders done more than 15 minutes ago under a button in the "Xong" lane', async () => {
+    const readyAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    mocks.server = fakeBoardServer([
+      order('d', 'READY', 30, { readyAt: readyAgo(3) }),
+      order('e', 'READY', 40, { readyAt: readyAgo(20) }),
+      order('f', 'DELIVERING', 50, { readyAt: readyAgo(25) }),
+    ])
+    await renderSuspended(KitchenPage)
+    const lane = await screen.findByTestId('kitchen-lane-done')
+    const ids = () => within(lane).queryAllByTestId(/^kitchen-done-[A-Z]/).map(t => t.getAttribute('data-testid'))
+    expect(ids()).toEqual(['kitchen-done-D00000'])
+    expect(within(lane).getByTestId('done-ago').textContent).toBe('Xong 3 phút trước')
+    // The lane still counts every order waiting to be handed over.
+    expect(screen.getByTestId('kitchen-lane-done-count').textContent?.trim()).toBe('3')
+    const more = within(lane).getByTestId('kitchen-done-older')
+    expect(more.textContent).toContain('2 đơn xong hơn 15 phút, chưa giao')
+    await fireEvent.click(more)
+    expect(ids()).toEqual(['kitchen-done-F00000', 'kitchen-done-E00000', 'kitchen-done-D00000'])
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('switches between full and compact tickets and remembers the choice on this device', async () => {
+    localStorage.removeItem('zeno:kitchen-density')
+    clearNuxtState('kitchen-density')
+    mocks.server = fakeBoardServer([order('a', 'NEW', 2)])
+    await renderSuspended(KitchenPage)
+    const ticket = await screen.findByTestId('kitchen-ticket-A00000')
+    expect(ticket.getAttribute('data-density')).toBe('full')
+    const toggle = screen.getByTestId('kitchen-density')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await fireEvent.click(toggle)
+    expect(screen.getByTestId('kitchen-ticket-A00000').getAttribute('data-density')).toBe('compact')
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem('zeno:kitchen-density')).toBe('compact')
+    await fireEvent.click(toggle)
+    expect(localStorage.getItem('zeno:kitchen-density')).toBe('full')
+  })
+
   it('on a phone shows one lane at a time, picked with tabs that carry the counts', async () => {
     mocks.server = fakeBoardServer([order('a', 'NEW', 2), order('b', 'PREPARING', 11)])
     await renderSuspended(KitchenPage)

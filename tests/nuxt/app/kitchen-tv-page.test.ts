@@ -53,6 +53,15 @@ describe('kitchen TV page', { timeout: 30_000 }, () => {
     expect(screen.getByTestId('tv-ticket-C00000').getAttribute('data-wait')).toBe('warn')
   })
 
+  it('shows only orders done in the last 15 minutes and counts the older ones', async () => {
+    const readyAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    mocks.server = fakeBoardServer([order('d', 'READY', 30, { readyAt: readyAgo(2) }), order('e', 'READY', 40, { readyAt: readyAgo(16) })])
+    await renderSuspended(KitchenTvPage)
+    const lane = await screen.findByTestId('tv-lane-done')
+    await waitFor(() => expect(within(lane).queryAllByTestId(/^tv-done-/).map(el => el.getAttribute('data-testid'))).toEqual(['tv-done-D00000']))
+    expect(screen.getByTestId('tv-lane-done-note').textContent).toBe('+1 đơn xong hơn 15 phút')
+  })
+
   it('is view-only: no buttons, links, tabs or checkboxes', async () => {
     mocks.server = fakeBoardServer([order('a', 'NEW', 2), order('b', 'PREPARING', 11), order('d', 'READY', 20, { fulfillmentType: 'PICKUP', tableName: null })])
     await renderSuspended(KitchenTvPage)

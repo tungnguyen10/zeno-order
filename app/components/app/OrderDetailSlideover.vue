@@ -11,7 +11,7 @@ import type { OrderDetailResponse } from '#shared/types/orders'
 import { cupProgressLabel } from '~/utils/kitchen'
 
 const props = defineProps<{ storeId: string, orderId: string | null, role: 'OWNER' | 'STAFF' }>()
-const emit = defineEmits<{ close: [], changed: [] }>()
+const emit = defineEmits<{ close: [], changed: [], collectTable: [orderId: string] }>()
 
 const api = useApi()
 const toast = useToast()
@@ -94,6 +94,8 @@ const targets = computed(() => (order.value ? advanceTargets(order.value) : []))
 const cancellable = computed(() => !!order.value && canCancelOrder(order.value, props.role))
 const needsOwnerToCancel = computed(() => !!order.value && !cancellable.value && canCancelOrder(order.value, 'OWNER'))
 const canPay = computed(() => !!order.value && canMarkCashPaid(order.value))
+// Đơn tại bàn còn nợ: thu luôn cả bàn (các đơn gọi thêm của cùng bàn) trong một lần.
+const canPayTable = computed(() => canPay.value && order.value?.fulfillmentType === 'DINE_IN' && !!order.value.tableName)
 // Ly chỉ có nghĩa khi đơn đã vào bếp: đơn chờ chuyển khoản hay đã hủy thì không liệt kê.
 const showCups = computed(() => !!order.value && order.value.status !== 'AWAITING_PAYMENT' && order.value.status !== 'CANCELLED')
 
@@ -229,6 +231,9 @@ async function printTicket() {
           </ZButton>
           <ZButton v-if="canPay" variant="secondary" size="lg" block icon="i-lucide-banknote" :loading="acting === 'pay'" :disabled="acting !== null" @click="markPaid()">
             Đã thu tiền mặt
+          </ZButton>
+          <ZButton v-if="canPayTable" variant="ghost" size="lg" block icon="i-lucide-receipt" :disabled="acting !== null" data-testid="collect-table" @click="emit('collectTable', order.id)">
+            Thu tiền cả {{ order.tableName }}
           </ZButton>
           <ZAlert v-if="needsOwnerToCancel" color="info" title="Đơn đã thu tiền — chỉ chủ quán được hủy" />
           <ZButton v-if="cancellable && !showCancel" variant="ghost" size="lg" block icon="i-lucide-x" @click="showCancel = true">

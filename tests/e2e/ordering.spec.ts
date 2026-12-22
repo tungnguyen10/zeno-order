@@ -118,7 +118,7 @@ test('adds from the real menu UI (option sheet + one-tap product), then checks o
   await dialog.getByRole('button', { name: 'Thêm • 35.000đ' }).click()
   await expect(dialog).toBeHidden()
   await page.getByRole('button', { name: 'Thêm Bánh mì que' }).click()
-  await expect(page.getByTestId('cart-bar')).toContainText('Giỏ • 2 món')
+  await expect(page.getByTestId('cart-bar')).toContainText(/(Giỏ|Đặt món) • 2 món/)
 
   await page.getByTestId('cart-bar').click()
   await fillPickup(page)

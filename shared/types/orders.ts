@@ -56,6 +56,8 @@ export interface BoardOrder {
   flags?: OrderFlag[]
   /** Ai đã hủy, chỉ có ở đơn CANCELLED trong tab "Khác", kết quả tìm kiếm và chi tiết đơn. Tùy chọn như `flags`. */
   cancelledBy?: CancelledBy | null
+  /** Lúc bếp báo xong, chỉ có ở đơn READY/DELIVERING trên bảng đơn: cột "Xong" của bếp thu gọn đơn xong quá 15 phút. */
+  readyAt?: string
 }
 
 export interface BoardResponse {
@@ -88,6 +90,29 @@ export interface GuestTableRequestResponse {
   at: string
   /** Đã có yêu cầu cùng loại đang chờ: không gửi thêm lần nữa. */
   alreadyOpen: boolean
+}
+
+/** Một đơn chưa trả tiền trên phiếu "thu tiền cả bàn". */
+export interface TableBillOrder {
+  id: string
+  publicCode: string
+  dailyNumber: number
+  status: OrderStatus
+  totalVnd: number
+  createdAt: string
+  items: { name: string, qty: number, options: string[] }[]
+}
+
+/** Phiếu thu cả bàn: mọi đơn tại bàn trả sau, chưa trả, chưa hủy, đặt trong 12 giờ qua, cũ nhất trước. */
+export interface TableBillResponse {
+  tableName: string | null
+  orders: TableBillOrder[]
+  totalVnd: number
+}
+
+export interface CollectTableBillResponse {
+  paidCount: number
+  totalVnd: number
 }
 
 export interface GuestCancelNotice {

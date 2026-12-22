@@ -24,6 +24,14 @@ describe('AppTableRequests', () => {
     expect(onResolve).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }))
   })
 
+  it('offers "Thu tiền" only when the table asks for the bill', async () => {
+    const onCollect = vi.fn()
+    await renderSuspended(AppTableRequests, { props: { requests: [request(), request({ id: 'r2', kind: 'BILL', tableName: 'Bàn 08' })], now, onCollect } })
+    expect(screen.getAllByTestId('table-request-collect')).toHaveLength(1)
+    await fireEvent.click(screen.getByRole('button', { name: 'Thu tiền Bàn 08' }))
+    expect(onCollect).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2', orderId: 'o1' }))
+  })
+
   it('renders nothing without requests', async () => {
     const { container } = await renderSuspended(AppTableRequests, { props: { requests: [], now } })
     expect(container.querySelector('[data-testid="table-requests"]')).toBeNull()

@@ -79,11 +79,31 @@ describe('KitchenTicket', () => {
     expect(screen.queryByRole('button', { name: 'In tem' })).toBeNull()
   })
 
-  it('uses a neutral mark for a fresh order: green belongs to the "Xong" column', async () => {
+  it('uses a neutral strip for a fresh order: green belongs to the "Xong" column', async () => {
     await renderSuspended(KitchenTicket, { props: { order: order(), now: NOW } })
-    const bar = screen.getByTestId('kitchen-ticket-K7M2PQ').querySelector('span[aria-hidden="true"]')!
-    expect(bar.className).toContain('bg-accented')
-    expect(bar.className).not.toContain('bg-success')
+    const strip = screen.getByTestId('ticket-strip')
+    expect(strip.className).toContain('bg-(--zeno-surface-inset)')
+    expect(strip.className).not.toMatch(/emerald|success/)
+  })
+
+  it.each([
+    [6, 'bg-amber-300'],
+    [12, 'bg-red-600'],
+  ] as const)('colours the whole header strip after %i minutes', async (minutes, colour) => {
+    await renderSuspended(KitchenTicket, { props: { order: order({ createdAt: ago(minutes) }), now: NOW } })
+    const strip = screen.getByTestId('ticket-strip')
+    expect(strip.className).toContain(colour)
+    expect(strip.textContent).toContain(`Chờ ${minutes} phút`)
+  })
+
+  it('keeps every line, option and note in the compact layout, only tighter', async () => {
+    await renderSuspended(KitchenTicket, { props: { order: order({ status: 'PREPARING' }), now: NOW, compact: true } })
+    expect(screen.getByTestId('kitchen-ticket-K7M2PQ').getAttribute('data-density')).toBe('compact')
+    expect(screen.getByText(/30% đường, Thêm đào/)).toBeTruthy()
+    expect(screen.getByText('Ghi chú: ít đá')).toBeTruthy()
+    expect(screen.getByText('Ghi chú đơn: Khách dị ứng đậu phộng')).toBeTruthy()
+    expect(screen.getByText('Tại bàn · Bàn 05')).toBeTruthy()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(7)
   })
 
   it('shows the delivery ward for delivery orders and no buttons for orders already ready', async () => {

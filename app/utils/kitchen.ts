@@ -113,3 +113,48 @@ export const KITCHEN_LANE_LABELS: Record<KitchenLane, string> = { waiting: 'Ch�
 export const ICON_ONLY_NARROW = '@max-[499px]:min-w-11 @max-[499px]:px-0'
 /** Tên nút ẩn khi hẹp (vẫn là tên đọc của nút cho trình đọc màn hình). */
 export const LABEL_WIDE_ONLY = 'sr-only @min-[500px]:not-sr-only'
+
+/** Cột "Xong" chỉ bày các đơn bếp vừa báo xong; đơn xong lâu hơn thì thu gọn (vẫn chờ giao ở trang Đơn hàng). */
+export const DONE_RECENT_MIN = 15
+
+/**
+ * Chia cột "Xong": đơn xong trong `DONE_RECENT_MIN` phút gần nhất và đơn xong lâu hơn. Đơn không có giờ xong
+ * (phản hồi cũ của server) coi như vừa xong, để không đơn nào bị giấu nhầm.
+ */
+export function splitDone<T extends Pick<BoardOrder, 'readyAt'>>(orders: readonly T[], now: number): { recent: T[], older: T[] } {
+  const recent: T[] = []
+  const older: T[] = []
+  for (const order of orders) {
+    const at = order.readyAt ? Date.parse(order.readyAt) : Number.NaN
+    if (Number.isFinite(at) && now - at >= DONE_RECENT_MIN * 60_000) older.push(order)
+    else recent.push(order)
+  }
+  return { recent, older }
+}
+
+/** Kiểu phiếu bếp trên điện thoại/tablet: đầy đủ (mặc định) hoặc gọn (ẩn tuỳ chọn món, phiếu thấp hơn, thấy nhiều đơn hơn). */
+export type KitchenDensity = 'full' | 'compact'
+
+/**
+ * Xếp phiếu so le: mỗi phiếu vào cột đang thấp nhất (theo `weight`, ước lượng chiều cao), nên các cột xếp sát nhau, không
+ * chừa khoảng trống theo hàng như lưới thường. Phiếu chờ lâu nhất vẫn ở hàng trên cùng, đọc từ trái sang phải.
+ * Cột bằng nhau thì chọn cột bên trái, nên các phiếu cao bằng nhau chia lần lượt 1, 2, 3, 1, 2, 3…
+ */
+export function masonryColumns<T>(items: readonly T[], columns: number, weight: (item: T) => number = () => 1): T[][] {
+  const count = Math.max(1, Math.floor(columns))
+  const result: T[][] = Array.from({ length: count }, () => [])
+  const heights: number[] = Array.from({ length: count }, () => 0)
+  for (const item of items) {
+    let target = 0
+    for (let index = 1; index < count; index++) if (heights[index]! < heights[target]!) target = index
+    result[target]!.push(item)
+    heights[target]! += Math.max(1, weight(item))
+  }
+  return result
+}
+
+/** Ước lượng chiều cao phiếu bếp (đơn vị: dòng) để xếp so le: dải đầu + số đơn + từng món + ghi chú + nút. */
+export function ticketWeight(order: Pick<BoardOrder, 'items' | 'notes' | 'status'>, compact = false): number {
+  const lines = order.items.reduce((sum, item) => sum + 1 + (item.note ? 1 : 0) + (item.options.length && !compact ? 1 : 0) + (item.cups.length > 1 && order.status !== 'NEW' ? 1 : 0), 0)
+  return 4 + lines + (order.notes ? 1 : 0)
+}

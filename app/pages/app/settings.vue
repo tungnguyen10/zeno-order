@@ -43,6 +43,7 @@ const tabItems = [
   { label: 'Giờ hoạt động', value: 'hours' },
   { label: 'Nhận món & khu vực giao', value: 'fulfillment' },
   { label: 'Bàn & QR', value: 'tables' },
+  { label: 'Màn hình TV', value: 'displays' },
   { label: 'Thanh toán', value: 'payment' },
 ]
 const tab = computed({
@@ -219,6 +220,7 @@ async function save() {
       <SettingsFulfillmentTab v-if="tab === 'fulfillment'" :key="store.id" :store="store" @changed="onFulfillmentChanged" />
       <SettingsPaymentTab v-if="isOwner && tab === 'payment'" :key="store.id" :store-id="store.id" :org-id="store.orgId" />
       <SettingsTablesTab v-if="tab === 'tables'" :key="store.id" :store="store" />
+      <SettingsDisplaysTab v-if="isOwner && tab === 'displays'" :key="store.id" :store="store" />
 
       <div
         v-if="isOwner && tab === 'store'"

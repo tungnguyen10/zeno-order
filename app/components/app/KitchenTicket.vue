@@ -7,7 +7,7 @@ import { cupAriaLabel, cupProgressLabel, kitchenActions, waitLabel, waitLevel, t
 import { cupKey } from '~/utils/order-board'
 import { orderPlaceLabel } from '~/utils/order-view'
 
-const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, busyCups?: ReadonlySet<string> }>()
+const props = defineProps<{ order: BoardOrder, busy?: boolean, now: number, busyCups?: ReadonlySet<string>, compact?: boolean }>()
 const emit = defineEmits<{ advance: [status: OrderStatus], tickCup: [cupNo: number, done: boolean], printLabels: [], reprintLabels: [] }>()
 
 const level = computed(() => waitLevel(props.order.createdAt, props.now))
@@ -29,35 +29,41 @@ function toggle(cupNo: number, done: boolean) {
   emit('tickCup', cupNo, !done)
 }
 
-// Mức "ổn" dùng màu trung tính: màu xanh lá dành cho cột "Xong", chỉ chờ lâu mới đổi màu cảnh báo.
-const BAR: Record<WaitLevel, string> = { ok: 'bg-accented', warn: 'bg-warning', late: 'bg-error' }
-const BADGE = { ok: 'neutral', warn: 'warning', late: 'error' } as const
+// Cả dải đầu phiếu đổi màu theo thời gian chờ (nhìn từ xa vẫn thấy), kèm chữ "Chờ 7 phút" để không chỉ dựa vào màu.
+// Mức "ổn" dùng màu trung tính: màu xanh lá dành cho cột "Xong".
+const STRIP: Record<WaitLevel, string> = {
+  ok: 'bg-(--zeno-surface-inset) text-default',
+  warn: 'bg-amber-300 text-amber-950 dark:bg-amber-400 dark:text-neutral-950',
+  late: 'bg-red-600 text-white',
+}
 const CUP_BASE = 'rounded-md border-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed'
 const CUP_DONE = 'border-emerald-600 bg-emerald-100 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-400/15 dark:text-emerald-100'
 const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
 </script>
 
 <template>
-  <article :data-testid="`kitchen-ticket-${order.publicCode}`" :data-wait="level" class="relative overflow-hidden rounded-md">
-    <span class="absolute inset-y-0 left-0 z-10 w-1.5" :class="BAR[level]" aria-hidden="true" />
-    <ZCard variant="flat" padding="md">
-      <div class="flex flex-col gap-3 pl-2">
-        <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+  <article :data-testid="`kitchen-ticket-${order.publicCode}`" :data-wait="level" :data-density="compact ? 'compact' : 'full'" class="overflow-hidden rounded-md bg-(--zeno-surface) ring-1 ring-default">
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-sm font-semibold @min-[420px]:text-base" :class="STRIP[level]" data-testid="ticket-strip">
+      <span class="flex items-center gap-1.5 whitespace-nowrap">
+        <UIcon name="i-lucide-clock" class="size-4 shrink-0" aria-hidden="true" />
+        <span>{{ waitLabel(order.createdAt, now) }}</span>
+      </span>
+      <span v-if="order.status === 'PREPARING'" class="whitespace-nowrap">Đang làm</span>
+    </div>
+    <div class="flex flex-col p-3 @min-[420px]:p-4" :class="compact ? 'gap-2' : 'gap-3'">
+        <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span class="font-mono text-3xl font-semibold text-default @min-[420px]:text-4xl" data-testid="ticket-number">{{ callNumber }}</span>
+            <span class="font-mono font-semibold text-default" :class="compact ? 'text-2xl @min-[420px]:text-3xl' : 'text-3xl @min-[420px]:text-4xl'" data-testid="ticket-number">{{ callNumber }}</span>
             <span v-if="order.cupsTotal > 0" class="whitespace-nowrap text-base font-medium text-muted" data-testid="ticket-cups">{{ cupsLabel }}</span>
           </span>
-          <span class="flex flex-wrap items-center gap-2">
-            <ZBadge v-if="order.status === 'PREPARING'" class="whitespace-nowrap" status="info" size="sm">Đang làm</ZBadge>
-            <ZBadge class="whitespace-nowrap" :status="BADGE[level]" size="sm" icon="i-lucide-clock">{{ waitLabel(order.createdAt, now) }}</ZBadge>
-          </span>
+          <span v-if="compact" class="text-base font-medium text-default">{{ where }}</span>
         </header>
 
-        <p class="text-base font-medium text-default @min-[420px]:text-lg">{{ where }}</p>
+        <p v-if="!compact" class="text-base font-medium text-default @min-[420px]:text-lg">{{ where }}</p>
         <AppOrderFlags :flags="order.flags" />
 
-        <ul class="flex flex-col gap-3" :aria-label="`Món của đơn ${callNumber}`">
-          <li v-for="item in order.items" :key="item.id" class="text-lg text-default @min-[420px]:text-xl">
+        <ul class="flex flex-col" :class="compact ? 'gap-1.5' : 'gap-3'" :aria-label="`Món của đơn ${callNumber}`">
+          <li v-for="item in order.items" :key="item.id" class="text-default" :class="compact ? 'text-base @min-[420px]:text-lg' : 'text-lg @min-[420px]:text-xl'">
             <!-- Dòng chỉ một ly: cả dòng là ô tick, vùng chạm lớn nhất có thể. -->
             <button
               v-if="showCups && item.cups.length === 1"
@@ -78,14 +84,14 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
               </span>
               <span class="min-w-0" :class="{ 'line-through decoration-2': item.cups[0]!.done }">
                 <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
-                <span v-if="item.options.length" class="block text-sm @min-[420px]:text-base" :class="item.cups[0]!.done ? '' : 'text-muted'">{{ item.options.join(', ') }}</span>
+                <span v-if="item.options.length" class="text-sm @min-[420px]:text-base" :class="[item.cups[0]!.done ? '' : 'text-muted', compact ? '' : 'block']"><template v-if="compact"> · </template>{{ item.options.join(', ') }}</span>
                 <span v-if="item.note" class="block text-sm font-medium @min-[420px]:text-base" :class="item.cups[0]!.done ? '' : 'text-amber-800 dark:text-amber-200'">Ghi chú: {{ item.note }}</span>
               </span>
             </button>
 
             <template v-else>
               <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
-              <span v-if="item.options.length" class="block text-sm text-muted @min-[420px]:text-base">{{ item.options.join(', ') }}</span>
+              <span v-if="item.options.length" class="text-sm text-muted @min-[420px]:text-base" :class="compact ? '' : 'block'"><template v-if="compact"> · </template>{{ item.options.join(', ') }}</span>
               <span v-if="item.note" class="block text-sm font-medium text-amber-800 @min-[420px]:text-base dark:text-amber-200">Ghi chú: {{ item.note }}</span>
               <span v-if="showCups && item.cups.length" class="mt-2 flex flex-wrap gap-2" role="group" :aria-label="`Các ly ${item.name}`">
                 <button
@@ -117,10 +123,10 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
         <!-- In tem nằm giữa ô tick và nút cả đơn: không gộp với ô tick (bấm ô là đánh dấu xong). -->
         <!-- Phiếu hẹp (cột bếp trên tablet): hai nút xuống hai dòng thay vì gãy chữ. -->
         <div v-if="tickable && order.cupsTotal > 0" class="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
-          <ZButton class="whitespace-nowrap" variant="secondary" icon="i-lucide-printer" block @click="emit('printLabels')">
+          <ZButton class="whitespace-nowrap" variant="secondary" icon="i-lucide-printer" :size="compact ? 'sm' : 'md'" block @click="emit('printLabels')">
             In tem
           </ZButton>
-          <ZButton class="whitespace-nowrap" variant="ghost" icon="i-lucide-rotate-ccw" block @click="emit('reprintLabels')">
+          <ZButton class="whitespace-nowrap" variant="ghost" icon="i-lucide-rotate-ccw" :size="compact ? 'sm' : 'md'" block @click="emit('reprintLabels')">
             In lại tem
           </ZButton>
         </div>
@@ -130,7 +136,7 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
             v-for="action in actions"
             :key="action.nextStatus"
             :variant="action.primary ? 'primary' : 'secondary'"
-            size="lg"
+            :size="compact ? 'md' : 'lg'"
             block
             :loading="busy && action.primary"
             :disabled="busy || anyCupPending"
@@ -139,7 +145,6 @@ const CUP_TODO = 'border-accented bg-(--zeno-surface-inset) text-default'
             {{ action.label }}
           </ZButton>
         </div>
-      </div>
-    </ZCard>
+    </div>
   </article>
 </template>

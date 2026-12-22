@@ -35,6 +35,12 @@ describe('access paths', () => {
   it('preserves method-independent route shapes without raw IDs', () => {
     expect(logPath('/api/stores/uuid/orders/uuid/status')).toBe('/api/stores/:id/orders/:id/status')
   })
+  it('hides TV link codes, even one that looks like a route word', () => {
+    expect(logPath('/tv/AbC_secret-link')).toBe('/tv/:credential')
+    expect(logPath('/tv/menu')).toBe('/tv/:credential')
+    expect(logPath('/api/public/displays/live/live')).toBe('/api/public/displays/:credential/live')
+    expect(logPath('/api/stores/uuid/displays/uuid/revoke')).toBe('/api/stores/:id/displays/:id/:id')
+  })
 })
 describe('security baseline', () => {
   it('allows configured auth, storage and VietQR while denying frames/eval', () => {

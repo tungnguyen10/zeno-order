@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { shortOrderNumber } from '#shared/order-number'
 import {
   isTableRequestKind,
@@ -178,4 +178,46 @@ export async function resolveTableRequest(db: Db, ctx: StoreContext, requestId: 
     }
     return { id: request.id, resolved: true as const }
   })
+}
+
+/**
+ * Đóng các yêu cầu "xin thanh toán" còn mở của các đơn vừa thu tiền (thu cả bàn), trong transaction của caller.
+ * Cùng khoá với `resolveTableRequest`, nên hai người bấm cùng lúc không ghi hai lần "Xong".
+ */
+export async function closeOpenBillRequests(tx: DbOrTx, scope: OrderScope, orderIds: string[], actorUserId: string, now = new Date()): Promise<number> {
+  if (orderIds.length === 0) return 0
+  const open = await tx
+    .select({ id: orderEvents.id, orderId: orderEvents.orderId })
+    .from(orderEvents)
+    .where(and(
+      openRequestFilter(scope, new Date(now.getTime() - TABLE_REQUEST_WINDOW_MS)),
+      inArray(orderEvents.orderId, orderIds),
+      sql`${orderEvents.metadata}->>'kind' = 'BILL'`,
+    ))
+    .orderBy(orderEvents.id)
+  let closed = 0
+  for (const request of open) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`table-request-done:${request.id}`}, 0))`)
+    const [done] = await tx
+      .select({ id: orderEvents.id })
+      .from(orderEvents)
+      .where(and(
+        eq(orderEvents.storeId, scope.storeId),
+        eq(orderEvents.orderId, request.orderId),
+        eq(orderEvents.eventType, 'TABLE_REQUEST_DONE'),
+        sql`${orderEvents.metadata}->>'requestId' = ${request.id}`,
+      ))
+      .limit(1)
+    if (done) continue
+    await tx.insert(orderEvents).values({
+      ...scope,
+      orderId: request.orderId,
+      actorUserId,
+      eventType: 'TABLE_REQUEST_DONE',
+      metadata: { requestId: request.id, via: 'TABLE_BILL' },
+      createdAt: sql`clock_timestamp()`,
+    })
+    closed++
+  }
+  return closed
 }
