@@ -1,6 +1,6 @@
 import type { PaymentStatus } from '#shared/enums'
-import { STATUS_LABELS } from '#shared/order-flow'
-import type { OrderEventView } from '#shared/types/orders'
+import { FULFILLMENT_LABELS, STATUS_LABELS } from '#shared/order-flow'
+import type { BoardOrder, OrderEventView } from '#shared/types/orders'
 import { extractApiError } from './api-error'
 
 const PAYMENT_EVENT_LABELS: Record<string, string> = {
@@ -18,6 +18,14 @@ export const PAYMENT_METHOD_LABELS = {
   SEPAY: 'chuyển khoản',
   BANK_MANUAL: 'chuyển khoản (chủ quán xác nhận)',
 } as const
+
+/** "Tại bàn · Bàn 5", "Giao hàng · Phường Bến Nghé" hoặc chỉ hình thức nhận. Dùng chung cho thẻ đơn và thẻ bếp. */
+export function orderPlaceLabel(order: Pick<BoardOrder, 'fulfillmentType' | 'tableName' | 'deliveryWardName' | 'deliveryZoneName'>): string {
+  const { fulfillmentType, tableName, deliveryWardName, deliveryZoneName } = order
+  if (fulfillmentType === 'DINE_IN' && tableName) return `${FULFILLMENT_LABELS.DINE_IN} · ${tableName}`
+  const place = fulfillmentType === 'DELIVERY' ? (deliveryWardName ?? deliveryZoneName) : null
+  return place ? `${FULFILLMENT_LABELS.DELIVERY} · ${place}` : FULFILLMENT_LABELS[fulfillmentType]
+}
 
 export function orderActionToast(err: unknown): { color: 'warning' | 'error', title: string, description?: string } {
   const error = extractApiError(err)

@@ -41,3 +41,15 @@ export async function updateStore(db: DbOrTx, ctx: StoreContext, patch: UpdateSt
   if (!row) throw new AppError('NOT_FOUND', 'Không tìm thấy')
   return toDetail(row, ctx)
 }
+
+/** Tạm ngưng nhận đơn `minutes` phút kể từ bây giờ, hoặc mở lại khi 0. Chỉ đổi `pausedUntil`, không đụng giờ mở cửa. */
+export async function setStorePause(db: DbOrTx, ctx: StoreContext, minutes: number, now: Date = new Date()): Promise<StoreDetail> {
+  const pausedUntil = minutes > 0 ? new Date(now.getTime() + minutes * 60_000) : null
+  const [row] = await db
+    .update(stores)
+    .set({ pausedUntil, updatedAt: now })
+    .where(scope(ctx))
+    .returning()
+  if (!row) throw new AppError('NOT_FOUND', 'Không tìm thấy')
+  return toDetail(row, ctx)
+}

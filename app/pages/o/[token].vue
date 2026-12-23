@@ -2,11 +2,18 @@
 import { customerStatusLabel, customerStatusTone, customerPaymentLabel, fulfillmentSummary } from '~/utils/order-labels'
 import { isTerminalStatus } from '#shared/enums'
 import { formatVnd } from '#shared/money'
-import type { PublicOrderView } from '#shared/types/order'
+import type { GuestCancelResponse, PublicOrderView } from '#shared/types/order'
+import { createChime } from '~/utils/chime'
+import { savePendingReorder } from '~/utils/pending-reorder'
+import { becameReady, READY_VIBRATION, readyMessage } from '~/utils/ready-alert'
+import { menuUrl } from '~/utils/reorder'
 
 definePageMeta({ key: route => String(route.params.token) })
 
-useHead({ title: 'Theo dõi đơn hàng', meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'referrer', content: 'no-referrer' }] })
+const order = ref<PublicOrderView | null>(null)
+const isReady = computed(() => order.value?.status === 'READY')
+
+useHead({ title: computed(() => (isReady.value ? '🔔 Món đã xong' : 'Theo dõi đơn hàng')), meta: [{ name: 'robots', content: 'noindex, nofollow' }, { name: 'referrer', content: 'no-referrer' }] })
 
 const route = useRoute()
 const token = String(route.params.token ?? '')
@@ -29,7 +36,6 @@ async function repay() {
   }
 }
 
-const order = ref<PublicOrderView | null>(null)
 const loading = ref(true)
 const notFound = ref(false)
 const connectionLost = ref(false)
@@ -50,7 +56,70 @@ async function refresh() {
 }
 
 const finished = computed(() => (order.value ? isTerminalStatus(order.value.status) : false))
+
+// Khách dùng lại mã bàn đã lưu trên máy để quay về đúng bàn (server chỉ giữ hash của mã bàn).
+const recentEntry = useRecentOrders().find(token)
+const backToMenu = computed(() => (order.value ? menuUrl(order.value.store.slug, recentEntry.value?.tableToken) : '/'))
+
+// "Sửa đơn" = hủy đơn này rồi nạp lại giỏ để đặt đơn mới; chỉ khi bếp chưa bắt đầu làm.
+const cancelIntent = ref<'edit' | 'cancel' | null>(null)
+const cancelOpen = computed({ get: () => cancelIntent.value !== null, set: (open) => { if (!open) cancelIntent.value = null } })
+const cancelling = shallowRef(false)
+
+async function confirmCancel() {
+  const current = order.value
+  const intent = cancelIntent.value
+  if (!current || !intent || cancelling.value) return
+  cancelling.value = true
+  try {
+    const res = await $fetch<GuestCancelResponse>(`/api/public/orders/${encodeURIComponent(token)}/cancel`, {
+      method: 'POST',
+      body: { expectedStatus: current.status },
+    })
+    cancelIntent.value = null
+    if (intent === 'edit') {
+      savePendingReorder(sessionStorage, res.storeSlug, res.reorder)
+      await navigateTo(backToMenu.value)
+      return
+    }
+    toast.add({ color: 'success', title: `Đã hủy đơn #${res.publicCode}` })
+    await refresh()
+  }
+  catch (err) {
+    cancelIntent.value = null
+    toast.add({ color: 'warning', title: extractApiError(err).message })
+    await refresh()
+  }
+  finally {
+    cancelling.value = false
+  }
+}
 useVisiblePolling(refresh, { intervalMs: 4000, enabled: () => !notFound.value && !finished.value })
+
+// Báo khi món xong: rung + chuông. Trình duyệt chỉ cho phát tiếng sau một thao tác của khách, nên mở khóa ở lần chạm/phím đầu tiên.
+// Polling dừng khi khách khóa màn hình hoặc đổi tab, nên chỉ báo được khi họ quay lại; iOS không hỗ trợ rung.
+const chime = createChime()
+watch(() => order.value?.status ?? null, (next, prev) => {
+  if (!becameReady(prev ?? null, next)) return
+  navigator.vibrate?.(READY_VIBRATION)
+  chime.play('ready')
+})
+function stopListeningForGesture() {
+  window.removeEventListener('pointerdown', unlockSound)
+  window.removeEventListener('keydown', unlockSound)
+}
+function unlockSound() {
+  stopListeningForGesture()
+  chime.unlock()
+}
+onMounted(() => {
+  window.addEventListener('pointerdown', unlockSound)
+  window.addEventListener('keydown', unlockSound)
+})
+onBeforeUnmount(() => {
+  stopListeningForGesture()
+  chime.close()
+})
 </script>
 
 <template>
@@ -76,6 +145,20 @@ useVisiblePolling(refresh, { intervalMs: 4000, enabled: () => !notFound.value &&
     </ZAlert>
 
     <template v-else-if="order">
+      <ZAlert v-if="order.status === 'READY'" color="success" icon="i-lucide-bell-ring" data-testid="ready-banner">
+        <template #description>
+          <p class="text-xl font-semibold">
+            Món của bạn đã xong!
+          </p>
+          <p class="mt-1 text-base">
+            {{ readyMessage(order.fulfillmentType) }}
+          </p>
+          <p class="mt-1 font-mono text-base">
+            Đơn #{{ order.publicCode }}
+          </p>
+        </template>
+      </ZAlert>
+
       <header class="flex flex-col gap-2">
         <p class="text-sm text-muted">
           {{ order.store.name }}
@@ -200,9 +283,43 @@ useVisiblePolling(refresh, { intervalMs: 4000, enabled: () => !notFound.value &&
         </p>
       </ZCard>
 
-      <ZButton :to="`/s/${order.store.slug}`" variant="secondary" block icon="i-lucide-plus">
+      <div v-if="order.canGuestCancel" class="flex flex-col gap-2">
+        <ZButton variant="secondary" size="lg" block icon="i-lucide-pencil" @click="cancelIntent = 'edit'">
+          Sửa đơn
+        </ZButton>
+        <ZButton variant="ghost" size="lg" block @click="cancelIntent = 'cancel'">
+          Hủy đơn
+        </ZButton>
+      </div>
+
+      <ZButton :to="backToMenu" variant="secondary" block icon="i-lucide-plus">
         Đặt thêm món
       </ZButton>
+
+      <ZSheet
+        v-model:open="cancelOpen"
+        :title="cancelIntent === 'edit' ? `Sửa đơn #${order.publicCode}?` : `Hủy đơn #${order.publicCode}?`"
+        description="Bếp chưa làm món của đơn này."
+      >
+        <p class="text-default">
+          {{ cancelIntent === 'edit'
+            ? 'Đơn này sẽ được hủy và các món được nạp lại vào giỏ để bạn sửa rồi đặt lại.'
+            : 'Đơn này sẽ được hủy và bếp sẽ không làm món.' }}
+        </p>
+        <p v-if="order.paymentMethod === 'BANK_QR'" class="mt-2 text-sm text-muted">
+          Nếu bạn đã chuyển khoản, đừng hủy: hãy báo nhân viên để được hỗ trợ.
+        </p>
+        <template #footer>
+          <div class="flex flex-col gap-2">
+            <ZButton variant="destructive" size="lg" block :loading="cancelling" :disabled="cancelling" @click="confirmCancel">
+              {{ cancelIntent === 'edit' ? 'Hủy và sửa đơn' : 'Xác nhận hủy' }}
+            </ZButton>
+            <ZButton variant="secondary" size="lg" block :disabled="cancelling" @click="cancelIntent = null">
+              Giữ đơn
+            </ZButton>
+          </div>
+        </template>
+      </ZSheet>
     </template>
   </main>
 </template>

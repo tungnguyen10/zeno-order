@@ -32,6 +32,10 @@ export const updateProductInputSchema = z
   .refine(hasChange, NO_CHANGE)
 export type UpdateProductInput = z.output<typeof updateProductInputSchema>
 
+/** Staff-level "hết món / còn món" toggle; every other product field stays owner-only. */
+export const productAvailabilityInputSchema = z.object({ isAvailable: z.boolean() })
+export type ProductAvailabilityInput = z.output<typeof productAvailabilityInputSchema>
+
 const optionValueSchema = z.object({
   name: nameField(60),
   priceDeltaVnd: vndSchema.default(0),

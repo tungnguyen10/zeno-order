@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { newLineFromProduct } from '~/utils/cart-storage'
+import { takePendingReorder } from '~/utils/pending-reorder'
 import { groupByCategory } from '#shared/menu-groups'
 import { filterProducts, shouldShowSearch } from '#shared/menu-search'
 import { tableTokenFromQuery } from '#shared/fulfillment-query'
@@ -97,6 +98,14 @@ function onSheetAdd(payload: { valueIds: string[], quantity: number, note?: stri
 }
 watch([() => menu.value?.products, () => cart.ready.value], ([products, ready]) => {
   if (products && ready) cart.reconcile(products)
+}, { immediate: true })
+
+// "Sửa đơn" từ trang theo dõi: đơn cũ đã hủy, nạp lại các món vào giỏ theo giá hiện tại rồi mở checkout.
+const reorder = useReorder(slug)
+watch([() => menu.value?.products, () => cart.ready.value], ([products, ready]) => {
+  if (!import.meta.client || !products || !ready) return
+  const pending = takePendingReorder(sessionStorage, slug.value)
+  if (pending && reorder.apply(pending, products, 'edit') && canOrder.value) checkoutOpen.value = true
 }, { immediate: true })
 
 async function refreshAll() {

@@ -58,6 +58,7 @@ describe('getPublicOrderView', () => {
       createdAt: expect.any(String),
       store: { name: tenant.store.name, slug: tenant.store.slug },
       qr: null,
+      canGuestCancel: true,
     })
 
     expect(findForbiddenKeys(view)).toEqual([])

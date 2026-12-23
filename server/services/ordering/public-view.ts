@@ -1,4 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm'
+import { canGuestCancel } from '#shared/order-flow'
 import type { PublicOrderView } from '#shared/types/order'
 import { maskPhone } from '#shared/phone'
 import type { DbOrTx } from '../../db/client'
@@ -83,5 +84,6 @@ export async function getPublicOrderView(db: DbOrTx, token: string): Promise<Pub
     qr: order.paymentMethod === 'BANK_QR' && order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING'
       ? await getActiveQrForOrder(db, { storeId: order.storeId, orderId: order.id })
       : null,
+    canGuestCancel: canGuestCancel(order),
   }
 }

@@ -65,4 +65,17 @@ describe('parseRecentOrders', () => {
     expect(parsed.map(item => item.token)).toEqual(['g'])
     expect(parsed[0]!.items[0]).toMatchObject({ productId: 'p1', quantity: 2 })
   })
+
+  it('keeps the dine-in table token and still loads entries saved before it existed', () => {
+    const atTable = entry({ token: 'tb', tableToken: 'tok_A-1' })
+    const parsed = parseRecentOrders(JSON.stringify([atTable, entry({ token: 'old' })]))
+    expect(parsed.map(item => item.token)).toEqual(['tb', 'old'])
+    expect(parsed[0]!.tableToken).toBe('tok_A-1')
+    expect(parsed[1]).not.toHaveProperty('tableToken')
+  })
+
+  it('drops an entry whose table token is empty or absurdly long', () => {
+    const raw = JSON.stringify([entry({ token: 'a', tableToken: '' }), entry({ token: 'b', tableToken: 'x'.repeat(129) }), entry({ token: 'c' })])
+    expect(parseRecentOrders(raw).map(item => item.token)).toEqual(['c'])
+  })
 })

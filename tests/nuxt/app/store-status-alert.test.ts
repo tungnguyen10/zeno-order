@@ -80,4 +80,33 @@ describe('AppStoreStatusAlert', () => {
     await renderSuspended(AppStoreStatusAlert)
     expect(screen.queryByText(/Quán đang tạm nghỉ/)).toBeNull()
   })
+
+  describe('temporary pause', () => {
+    const NOW = Date.parse('2026-12-11T07:00:00Z')
+    const in30 = '2026-12-11T07:30:00.000Z'
+
+    it('says until when ordering is paused (Vietnam time) and offers a one-tap resume to anyone', async () => {
+      useState('me').value = meWith(true, 'STAFF')
+      const { emitted } = await renderSuspended(AppStoreStatusAlert, { props: { pausedUntil: in30, now: NOW } })
+      expect(screen.getByText('Đang tạm ngưng nhận đơn đến 14:30')).toBeTruthy()
+      await fireEvent.click(screen.getByRole('button', { name: 'Mở lại' }))
+      expect(emitted().resume).toHaveLength(1)
+    })
+
+    it('shows nothing once the pause has run out, or when no pause is given', async () => {
+      useState('me').value = meWith(true)
+      const { unmount } = await renderSuspended(AppStoreStatusAlert, { props: { pausedUntil: '2026-12-11T06:59:00.000Z', now: NOW } })
+      expect(screen.queryByText(/tạm ngưng/)).toBeNull()
+      unmount()
+      await renderSuspended(AppStoreStatusAlert, { props: { pausedUntil: null, now: NOW } })
+      expect(screen.queryByText(/tạm ngưng/)).toBeNull()
+    })
+
+    it('keeps the owner\'s "tạm nghỉ" alert in front when ordering is switched off', async () => {
+      useState('me').value = meWith(false)
+      await renderSuspended(AppStoreStatusAlert, { props: { pausedUntil: in30, now: NOW } })
+      expect(screen.getByText(/Quán đang tạm nghỉ/)).toBeTruthy()
+      expect(screen.queryByText(/Đang tạm ngưng/)).toBeNull()
+    })
+  })
 })

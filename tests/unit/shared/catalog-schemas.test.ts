@@ -3,6 +3,7 @@ import { MAX_PRICE_VND, vndSchema } from '#shared/schemas/common'
 import {
   createCategoryInputSchema,
   createProductInputSchema,
+  productAvailabilityInputSchema,
   replaceOptionsInputSchema,
   updateCategoryInputSchema,
   updateProductInputSchema,
@@ -116,5 +117,15 @@ describe('catalog schema boundaries', () => {
   it('checks capacity after required-group normalisation', () => {
     const group = { name: 'Size', required: true, minSelect: 0, maxSelect: 1, values: [{ name: 'M', active: false }] }
     expect(replaceOptionsInputSchema.safeParse({ groups: [group] }).success).toBe(false)
+  })
+})
+
+describe('productAvailabilityInputSchema', () => {
+  it('takes exactly one boolean, so staff cannot slip other product fields through', () => {
+    expect(productAvailabilityInputSchema.safeParse({ isAvailable: false }).success).toBe(true)
+    expect(productAvailabilityInputSchema.safeParse({ isAvailable: true }).success).toBe(true)
+    expect(productAvailabilityInputSchema.safeParse({}).success).toBe(false)
+    expect(productAvailabilityInputSchema.safeParse({ isAvailable: 'false' }).success).toBe(false)
+    expect(productAvailabilityInputSchema.parse({ isAvailable: false, basePriceVnd: 1 })).toEqual({ isAvailable: false })
   })
 })

@@ -6,6 +6,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from '../../server/db/client'
 import { orders, rateLimits } from '../../server/db/schema'
+import { RATE_POLICIES } from '../../server/utils/rate-limit-policies'
 import { api, context, signer } from '../support/hardening'
 import { resetDb } from '../support/db'
 import { createTenant } from '../support/fixtures'
@@ -76,7 +77,7 @@ describe('shared café Wi-Fi', () => {
     const [original] = await getDb().select().from(orders).where(eq(orders.guestTokenHash, hash(guestToken)))
     const key = `checkout:${tenant.store.id}:${hash('127.0.0.1').slice(0, 16)}`
     const start = new Date(Math.floor(Date.now() / 600_000) * 600_000)
-    await getDb().insert(rateLimits).values({ key, windowStart: start, count: 10 }).onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: 10 } })
+    await getDb().insert(rateLimits).values({ key, windowStart: start, count: RATE_POLICIES.checkout.limit }).onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: RATE_POLICIES.checkout.limit } })
     const body = deliveryBody(menu, { customer: { name: 'Khách', ...canary } })
     for (const ip of ['8.8.8.8', '9.9.9.9']) expect((await api('POST', `/api/public/stores/${tenant.store.slug}/orders`, { body, headers: { 'x-forwarded-for': ip } })).status).toBe(429)
     const replay = await api('POST', `/api/public/stores/${tenant.store.slug}/orders`, { body: { ...body, idempotencyKey: original!.idempotencyKey } })

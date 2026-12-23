@@ -1,6 +1,6 @@
 import type { OrderStatus } from '#shared/enums'
 import type { BoardTab } from '#shared/order-flow'
-import type { BoardOrder, BoardResponse } from '#shared/types/orders'
+import type { BoardOrder, BoardResponse, GuestCancelNotice } from '#shared/types/orders'
 import { applyStatus, emptyCounts, mergePage, shiftCounts, type TabCounts } from '~/utils/order-board'
 import { orderActionToast } from '~/utils/order-view'
 
@@ -15,6 +15,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const orders = ref<BoardOrder[]>([])
   const counts = ref<TabCounts>(emptyCounts())
   const newOrderIds = ref<string[]>([])
+  const guestCancels = ref<GuestCancelNotice[]>([])
   const nextCursor = ref<string | null>(null)
   const loading = ref(false)
   const loadingMore = ref(false)
@@ -47,6 +48,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     nextCursor.value = res.nextCursor
     counts.value = res.counts
     newOrderIds.value = res.newOrderIds
+    guestCancels.value = res.guestCancels ?? []
     lastUpdated.value = res.serverTime
     stale.value = false
   }
@@ -62,6 +64,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     if (loadedStore !== storeId.value) {
       counts.value = emptyCounts()
       newOrderIds.value = []
+      guestCancels.value = []
       lastUpdated.value = null
       loadedStore = storeId.value
     }
@@ -176,14 +179,21 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     }
   }
 
-  function advance(order: BoardOrder, nextStatus: OrderStatus) {
+  function advance(order: BoardOrder, nextStatus: OrderStatus, opts: { collectCash?: boolean } = {}) {
+    const collectCash = opts.collectCash === true
     return act(
       order,
       () => {
-        orders.value = applyStatus(orders.value, order.id, nextStatus, tab.value)
+        const moved = applyStatus(orders.value, order.id, nextStatus, tab.value)
+        orders.value = collectCash
+          ? moved.map(item => (item.id === order.id ? { ...item, paymentStatus: 'PAID' as const } : item))
+          : moved
         counts.value = shiftCounts(counts.value, order.status, nextStatus)
       },
-      () => api<unknown>(`${base()}/${order.id}/status`, { method: 'PATCH', body: { expectedStatus: order.status, nextStatus } }),
+      () => api<unknown>(`${base()}/${order.id}/status`, {
+        method: 'PATCH',
+        body: { expectedStatus: order.status, nextStatus, ...(collectCash ? { collectCash: true } : {}) },
+      }),
     )
   }
 
@@ -198,7 +208,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   }
 
   return {
-    tab, orders, counts, newOrderIds, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds,
+    tab, orders, counts, newOrderIds, guestCancels, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds,
     reload, refresh, loadMore, advance, markPaid,
   }
 }

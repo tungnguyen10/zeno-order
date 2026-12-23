@@ -19,12 +19,14 @@ export interface RecentOrder {
   totalVnd: number
   createdAt: string
   items: RecentOrderItem[]
+  /** Mã QR bàn khi đặt tại bàn, để "Đặt thêm món" / "Sửa đơn" quay về đúng bàn. */
+  tableToken?: string
 }
 
 const MAX_RECENT = 20
 const DEFAULT_MAX_AGE_MS = 48 * 3_600_000
 
-const itemSchema = z.object({
+export const recentOrderItemSchema = z.object({
   productId: z.string().min(1).max(64),
   name: z.string().max(200),
   optionValueIds: z.array(z.string().max(64)).max(30),
@@ -40,7 +42,8 @@ const entrySchema = z.object({
   totalVnd: z.number().int().nonnegative(),
   createdAt: z.string().max(40),
   // Older entries predate re-order; default keeps them loadable without a stored item list.
-  items: z.array(itemSchema).max(CHECKOUT_LIMITS.maxLines).default([]),
+  items: z.array(recentOrderItemSchema).max(CHECKOUT_LIMITS.maxLines).default([]),
+  tableToken: z.string().min(1).max(128).optional(),
 })
 
 export function parseRecentOrders(raw: string | null): RecentOrder[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, eachDate, isValidDateString, reportWindow, toVnDate, vnDayRange } from '../../../shared/vn-date'
+import { addDays, eachDate, formatVnClock, isValidDateString, reportWindow, toVnDate, vnDayRange } from '../../../shared/vn-date'
 
 describe('toVnDate', () => {
   it.each([
@@ -57,5 +57,16 @@ describe('reportWindow', () => {
 
   it('uses the Vietnam date even when UTC is still the previous day', () => {
     expect(reportWindow('today', new Date('2026-10-30T18:00:00Z')).toDate).toBe('2026-10-31')
+  })
+})
+
+describe('formatVnClock', () => {
+  it.each([
+    ['2026-12-11T07:05:00Z', '14:05'],
+    ['2026-12-11T16:59:00Z', '23:59'],
+    ['2026-12-11T17:00:00Z', '00:00'],
+    ['2026-12-11T17:30:59Z', '00:30'],
+  ])('%s → %s', (iso, expected) => {
+    expect(formatVnClock(new Date(iso))).toBe(expected)
   })
 })

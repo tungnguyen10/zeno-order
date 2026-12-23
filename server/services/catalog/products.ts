@@ -42,6 +42,11 @@ export async function createProduct(db: DbOrTx, ctx: StoreContext, input: Create
   return dto!
 }
 
+/** Only touches is_available, so staff can mark an item sold out without editing the catalog. */
+export async function setProductAvailability(db: DbOrTx, ctx: StoreContext, productId: string, isAvailable: boolean): Promise<ProductDTO> {
+  return updateProduct(db, ctx, productId, { isAvailable })
+}
+
 export async function updateProduct(db: DbOrTx, ctx: StoreContext, productId: string, patch: UpdateProductInput): Promise<ProductDTO> {
   if (patch.categoryId) await assertCategoryInStore(db, ctx, patch.categoryId)
 

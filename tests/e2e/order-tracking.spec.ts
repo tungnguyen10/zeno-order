@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Page, type TestInfo } from '
 import { eq } from 'drizzle-orm'
 import { getDb } from '../../server/db/client'
 import { orders } from '../../server/db/schema'
-import { deliveryBody, openStore, pickupBody, seedMenu, teaItem } from '../support/checkout-fixtures'
+import { deliveryBody, openStore, pickupBody, seedCartJson, seedMenu, teaItem } from '../support/checkout-fixtures'
 import { createTenant } from '../support/fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
 
@@ -99,3 +99,129 @@ test('an initial connection failure offers retry and recovers the order', async 
   await expect(page.getByTestId('order-public-code')).toHaveText(`#${created.publicCode}`)
   await expect(page.getByText('Chưa tải được đơn hàng')).toHaveCount(0)
 })
+
+test('tells the guest when the order is ready: banner, vibration and a new tab title, once', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  await page.addInitScript(() => {
+    const calls: unknown[] = []
+    ;(window as unknown as { __vibrations: unknown[] }).__vibrations = calls
+    Object.defineProperty(navigator, 'vibrate', { value: (pattern: unknown) => { calls.push(pattern); return true }, configurable: true })
+  })
+  const vibrations = () => page.evaluate(() => (window as unknown as { __vibrations: unknown[] }).__vibrations)
+
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await getDb().update(orders).set({ status: 'PREPARING' }).where(eq(orders.publicCode, created.publicCode))
+  await expect(page.getByTestId('order-status')).toHaveText('Quán đang làm món', { timeout: 12_000 })
+  await expect(page.getByTestId('ready-banner')).toHaveCount(0)
+
+  await getDb().update(orders).set({ status: 'READY' }).where(eq(orders.publicCode, created.publicCode))
+  const banner = page.getByTestId('ready-banner')
+  await expect(banner).toBeVisible({ timeout: 12_000 })
+  await expect(banner).toContainText('Món của bạn đã xong!')
+  await expect(banner).toContainText('Mời bạn ra quầy nhận món')
+  await expect(banner).toContainText(`Đơn #${created.publicCode}`)
+  await expect(page).toHaveTitle(/🔔 Món đã xong/)
+  expect(await vibrations()).toEqual([[200, 100, 200]])
+  await expectNoHorizontalOverflow(page)
+
+  // Another poll while still READY must not buzz again.
+  await page.waitForTimeout(5_000)
+  expect(await vibrations()).toHaveLength(1)
+
+  await getDb().update(orders).set({ status: 'COMPLETED', paymentStatus: 'PAID' }).where(eq(orders.publicCode, created.publicCode))
+  await expect(page.getByTestId('ready-banner')).toHaveCount(0, { timeout: 12_000 })
+  await expect(page).toHaveTitle(/Theo dõi đơn hàng/)
+})
+
+test('opening the link after the order is ready shows the banner without buzzing', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  await getDb().update(orders).set({ status: 'READY' }).where(eq(orders.publicCode, created.publicCode))
+  await page.addInitScript(() => {
+    ;(window as unknown as { __vibrations: unknown[] }).__vibrations = []
+    Object.defineProperty(navigator, 'vibrate', { value: (pattern: unknown) => { (window as unknown as { __vibrations: unknown[] }).__vibrations.push(pattern); return true }, configurable: true })
+  })
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('ready-banner')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { __vibrations: unknown[] }).__vibrations)).toEqual([])
+})
+
+test('"Sửa đơn": cancels the order, then the menu reopens checkout with the same items; the kitchen starting removes the buttons', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  const rowOf = async () => (await getDb().select().from(orders).where(eq(orders.publicCode, created.publicCode)))[0]!
+
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByRole('button', { name: 'Sửa đơn' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sửa đơn' }).click()
+  await expect(page.getByRole('dialog')).toContainText(`Sửa đơn #${created.publicCode}?`)
+  await expectNoHorizontalOverflow(page)
+  await page.getByRole('button', { name: 'Hủy và sửa đơn' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/s/${store.slug}`))
+  await expect(page.getByRole('dialog')).toContainText('Trà sữa trân châu')
+  expect((await rowOf()).status).toBe('CANCELLED')
+
+  // The kitchen starts a second order: the guest can no longer edit or cancel it.
+  const second = await placeOrder(request, store.slug, pickupBody(menu))
+  await page.goto(`/o/${second.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByRole('button', { name: 'Hủy đơn' })).toBeVisible()
+  await getDb().update(orders).set({ status: 'PREPARING' }).where(eq(orders.publicCode, second.publicCode))
+  await expect(page.getByRole('button', { name: 'Hủy đơn' })).toHaveCount(0, { timeout: 12_000 })
+  await expect(page.getByRole('button', { name: 'Sửa đơn' })).toHaveCount(0)
+})
+
+test('"Hủy đơn": confirms first, then the order is cancelled and cannot be cancelled again', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await page.getByRole('button', { name: 'Hủy đơn' }).click()
+  await page.getByRole('button', { name: 'Giữ đơn' }).click()
+  expect((await getDb().select().from(orders).where(eq(orders.publicCode, created.publicCode)))[0]!.status).toBe('NEW')
+
+  await page.getByRole('button', { name: 'Hủy đơn' }).click()
+  await page.getByRole('button', { name: 'Xác nhận hủy' }).click()
+  await expect(page.getByText('Quán đã hủy đơn này')).toBeVisible({ timeout: 12_000 })
+  await expect(page.getByRole('button', { name: 'Hủy đơn' })).toHaveCount(0)
+  expect((await getDb().select().from(orders).where(eq(orders.publicCode, created.publicCode)))[0]!.status).toBe('CANCELLED')
+
+  const again = await request.post(`/api/public/orders/${created.guestToken}/cancel`, { data: { expectedStatus: 'NEW' } })
+  expect(again.status()).toBe(409)
+})
+
+test('dine-in "Sửa đơn": the table is kept, the new order replaces the cancelled one', async ({ page }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  await page.goto(`/s/${store.slug}?t=${menu.table.token}`)
+  await waitForHydration(page)
+  await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [`zeno:cart:${store.slug}`, seedCartJson(menu)])
+  await page.reload()
+  await page.getByTestId('cart-bar').click()
+  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('button', { name: /^Đặt món/ }).click()
+  await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
+  await waitForHydration(page)
+
+  await page.getByRole('button', { name: 'Sửa đơn' }).click()
+  await page.getByRole('button', { name: 'Hủy và sửa đơn' }).click()
+
+  // Back on the menu of the same table: checkout is open again, still "Tại bàn", with the cancelled order's items.
+  await expect(page).toHaveURL(new RegExp(`/s/${store.slug}\\?t=`))
+  const checkout = page.getByRole('dialog')
+  await expect(checkout).toContainText('Trà sữa trân châu')
+  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('button', { name: /^Đặt món/ }).click()
+  await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
+  await expect(page.getByText('Bàn 05')).toBeVisible()
+
+  const rows = await getDb().select().from(orders).where(eq(orders.storeId, store.id)).orderBy(orders.createdAt)
+  expect(rows.map(row => row.status)).toEqual(['CANCELLED', 'NEW'])
+  expect(rows.map(row => row.tableId)).toEqual([menu.table.id, menu.table.id])
+  expect(rows[1]!.fulfillmentType).toBe('DINE_IN')
+})
+

@@ -70,4 +70,54 @@ describe('AppOrderCard', () => {
     await renderSuspended(AppOrderCard, { props: { order: order({ fulfillmentType: 'DELIVERY', deliveryZoneName: 'Quận 1', deliveryWardName: null }), now: Date.now() } })
     expect(screen.getByText(/Giao hàng · Quận 1/)).toBeTruthy()
   })
+
+  describe('collect cash and complete', () => {
+    const atLastStep = (over: Partial<BoardOrder> = {}) => order({ status: 'READY', fulfillmentType: 'PICKUP', ...over })
+
+    it('offers one tap that collects the total and completes, plus a way to complete without collecting', async () => {
+      const { emitted } = await renderSuspended(AppOrderCard, { props: { order: atLastStep(), now: Date.now() } })
+      await fireEvent.click(screen.getByRole('button', { name: /Thu 50\.000đ · Khách đã nhận/ }))
+      await fireEvent.click(screen.getByRole('button', { name: /Khách đã nhận \(chưa thu\)/ }))
+      expect(emitted().advance).toEqual([['COMPLETED', true], ['COMPLETED']])
+      expect(screen.queryByRole('button', { name: /Đã thu tiền mặt/ })).toBeNull()
+    })
+
+    it('collects on delivery completion too', async () => {
+      await renderSuspended(AppOrderCard, { props: { order: order({ status: 'DELIVERING', fulfillmentType: 'DELIVERY' }), now: Date.now() } })
+      expect(screen.getByRole('button', { name: /Thu 50\.000đ · Đã giao xong/ })).toBeTruthy()
+    })
+
+    it.each([
+      ['an order that is already paid', { paymentStatus: 'PAID' as const }],
+      ['a bank transfer order', { paymentMethod: 'BANK_QR' as const, paymentStatus: 'PAID' as const }],
+    ])('does not offer it for %s', async (_label, over) => {
+      await renderSuspended(AppOrderCard, { props: { order: atLastStep(over), now: Date.now() } })
+      expect(screen.queryByRole('button', { name: /^Thu / })).toBeNull()
+      expect(screen.queryByRole('button', { name: /chưa thu/ })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Khách đã nhận' })).toBeTruthy()
+    })
+
+    it('keeps the separate cash button on steps that do not complete the order', async () => {
+      await renderSuspended(AppOrderCard, { props: { order: order({ status: 'PREPARING' }), now: Date.now() } })
+      expect(screen.queryByRole('button', { name: /^Thu / })).toBeNull()
+      expect(screen.getByRole('button', { name: /Đã thu tiền mặt/ })).toBeTruthy()
+    })
+
+    it('disables both buttons while busy', async () => {
+      await renderSuspended(AppOrderCard, { props: { order: atLastStep(), busy: true, now: Date.now() } })
+      expect((screen.getByRole('button', { name: /Thu 50\.000đ/ }) as HTMLButtonElement).disabled).toBe(true)
+      expect((screen.getByRole('button', { name: /chưa thu/ }) as HTMLButtonElement).disabled).toBe(true)
+    })
+  })
+
+  it('shows warning badges for flagged orders, and none for ordinary ones', async () => {
+    const { unmount } = await renderSuspended(AppOrderCard, { props: { order: order(), now: Date.now() } })
+    expect(screen.queryByRole('list', { name: 'Cần chú ý' })).toBeNull()
+    unmount()
+    await renderSuspended(AppOrderCard, {
+      props: { order: order({ flags: [{ kind: 'TABLE_MULTI', count: 3 }, { kind: 'PHONE_CANCELS', count: 2 }, { kind: 'LARGE_ORDER' }] }), now: Date.now() },
+    })
+    const flags = screen.getByRole('list', { name: 'Cần chú ý' })
+    expect(Array.from(flags.querySelectorAll('[role="listitem"]')).map(li => li.textContent?.trim())).toEqual(['Bàn có 3 đơn', 'SĐT đã hủy 2 lần', 'Đơn lớn'])
+  })
 })

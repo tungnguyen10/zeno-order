@@ -580,8 +580,17 @@ describe('public ordering routes: identity is irrelevant, stores never leak', ()
   const callers: (Actor | 'anonymous')[] = ['anonymous', 'ownerA', 'staffA1', 'staffA2', 'disabledA1', 'ownerB']
   let ipSeq = 0
   const nextIp = () => ({ 'x-forwarded-for': `203.0.113.${(ipSeq += 1)}` })
+  // Each simulated guest gets its own phone (stable per idempotency key, so replays still match) and the
+  // per-phone open-order cap (2) never couples these cases. The "678" suffix keeps phoneMasked assertions.
+  const phones = new Map<string, string>()
+  const asOwnGuest = (body: unknown) => {
+    const draft = body as { idempotencyKey: string, customer?: { phone?: string } }
+    if (!draft.customer?.phone) return body
+    if (!phones.has(draft.idempotencyKey)) phones.set(draft.idempotencyKey, `09${String(10_000 + phones.size).slice(-5)}678`)
+    return { ...draft, customer: { ...draft.customer, phone: phones.get(draft.idempotencyKey) } }
+  }
   const placeOrder = (slug: string, body: unknown, token: string | null = null) =>
-    call('POST', `/api/public/stores/${slug}/orders`, token, body, nextIp())
+    call('POST', `/api/public/stores/${slug}/orders`, token, asOwnGuest(body), nextIp())
   const ordersIn = async (storeId: string) =>
     (await getDb().select({ n: count() }).from(orders).where(eq(orders.storeId, storeId)))[0]!.n
 
