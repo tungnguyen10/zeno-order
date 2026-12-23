@@ -45,7 +45,11 @@ test('call screen: a pickup number moves from "Đang làm" to "Mời nhận món
   await screen.addInitScript(() => {
     const w = window as unknown as { __spoken: string[] }
     w.__spoken = []
-    window.speechSynthesis.speak = (utterance: SpeechSynthesisUtterance) => void w.__spoken.push(utterance.text)
+    // On the prototype: WebKit hands out a new `speechSynthesis` object after the init script, which drops an
+    // instance-level stub (the app then reaches the real `speak`).
+    SpeechSynthesis.prototype.speak = function (utterance: SpeechSynthesisUtterance) {
+      w.__spoken.push(utterance.text)
+    }
   })
   await screen.goto('/app/call')
   await expect(screen.getByRole('heading', { level: 1, name: 'Gọi số' })).toBeVisible()
