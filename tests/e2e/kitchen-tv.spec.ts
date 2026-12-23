@@ -39,7 +39,7 @@ test('the TV shows the lanes view-only and follows what staff do on the tablet',
   await tv.setViewportSize(TV)
   await tv.goto('/tv')
   await expect(tv).toHaveURL(/\/app\/kitchen\/tv$/)
-  const ticket = tvLane(tv, 'waiting').getByTestId(`tv-ticket-${order.publicCode}`)
+  const ticket = tvLane(tv, 'waiting').getByTestId(`tv-ticket-${order.id}`)
   await expect(ticket).toBeVisible()
   await expect(ticket.getByTestId('tv-ticket-number')).toHaveText(number)
   await expect(ticket.getByTestId('tv-ticket-cups')).toHaveText('3 ly')
@@ -55,7 +55,7 @@ test('the TV shows the lanes view-only and follows what staff do on the tablet',
 
   // Staff start the order on the tablet: the TV moves it to "Đang làm".
   await page.getByTestId(`kitchen-ticket-${order.publicCode}`).getByRole('button', { name: 'Bắt đầu làm' }).click()
-  const doing = tvLane(tv, 'doing').getByTestId(`tv-ticket-${order.publicCode}`)
+  const doing = tvLane(tv, 'doing').getByTestId(`tv-ticket-${order.id}`)
   await expect(doing).toBeVisible({ timeout: 10_000 })
   await expect(doing.getByTestId('tv-ticket-cups')).toHaveText('0/3 ly')
 
@@ -65,7 +65,7 @@ test('the TV shows the lanes view-only and follows what staff do on the tablet',
 
   // Finished on the tablet: the TV shows the number in "Xong".
   await page.getByTestId(`kitchen-ticket-${order.publicCode}`).getByRole('button', { name: 'Xong cả đơn' }).click()
-  await expect(tvLane(tv, 'done').getByTestId(`tv-done-${order.publicCode}`)).toContainText(number, { timeout: 10_000 })
+  await expect(tvLane(tv, 'done').getByTestId(`tv-done-${order.id}`)).toContainText(number, { timeout: 10_000 })
   await expect(tvLane(tv, 'doing').getByTestId('tv-lane-doing-count')).toHaveText('0')
 })
 
@@ -76,7 +76,7 @@ test('a lane with more orders than fit on the TV flips through pages, showing ev
   for (let i = 0; i < 14; i++) {
     const order = await seedCodOrder(slug, { status: 'NEW', fulfillmentType: i % 2 ? 'PICKUP' : 'DINE_IN', createdAt: new Date(Date.now() - (30 - i) * 60_000) })
     await createOrderItem(order, { nameSnapshot: 'Trà sữa trân châu', qty: 1, optionsSnapshotJson: ['M', '50%'] })
-    codes.push(order.publicCode)
+    codes.push(order.id)
   }
   await page.setViewportSize(TV)
   await page.goto('/app/kitchen/tv')

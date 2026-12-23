@@ -45,18 +45,20 @@ async function mountAutoPrint(onScreen: BoardOrder[] = []) {
   const storeId = ref<string | null>('s1')
   const newIds = ref<string[]>([])
   const preparingIds = ref<string[]>([])
+  const readyIds = ref<string[]>([])
   const loaded = ref(false)
   const list = ref(onScreen)
   let api!: ReturnType<typeof useAutoPrint>
   const wrapper = await mountSuspended(defineComponent({
     setup() {
-      api = useAutoPrint(storeId, { newIds, preparingIds, loaded, find: id => list.value.find(o => o.id === id) })
+      api = useAutoPrint(storeId, { newIds, preparingIds, readyIds, loaded, find: id => list.value.find(o => o.id === id) })
       return () => h('div')
     },
   }))
-  const poll = async (next: { new?: string[], preparing?: string[] }) => {
+  const poll = async (next: { new?: string[], preparing?: string[], ready?: string[] }) => {
     if (next.new) newIds.value = next.new
     if (next.preparing) preparingIds.value = next.preparing
+    if (next.ready) readyIds.value = next.ready
     loaded.value = true
     await flushPromises()
     await api.settled()
@@ -100,6 +102,36 @@ describe('useAutoPrint', () => {
     expect(mocks.printLabels).toHaveBeenCalledTimes(1)
     expect(mocks.printLabels).toHaveBeenCalledWith(a)
     expect(mocks.print).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('prints the cup labels of an order that went straight from new to done (one cup ticked, "Xong cả đơn")', async () => {
+    const a = order('a', 'READY')
+    const { wrapper, poll } = await mountAutoPrint([a])
+    await poll({ new: [], preparing: [], ready: [] })
+    await poll({ new: ['a'] })
+    expect(mocks.print).toHaveBeenCalledWith(a)
+    await poll({ new: [], preparing: [], ready: ['a'] })
+    await poll({ ready: ['a'] })
+    expect(mocks.printLabels).toHaveBeenCalledTimes(1)
+    expect(mocks.printLabels).toHaveBeenCalledWith(a)
+    wrapper.unmount()
+  })
+
+  it('does not print labels twice when an order goes on from "Đang làm" to done', async () => {
+    const { wrapper, poll } = await mountAutoPrint([order('a', 'READY')])
+    await poll({ new: ['a'], preparing: [], ready: [] })
+    await poll({ new: [], preparing: ['a'] })
+    await poll({ preparing: [], ready: ['a'] })
+    expect(mocks.printLabels).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('does not print labels for an old done order that comes back into the list (it was not new a moment ago)', async () => {
+    const { wrapper, poll } = await mountAutoPrint([order('old', 'READY'), order('x', 'READY')])
+    await poll({ new: [], preparing: [], ready: ['x'] })
+    await poll({ ready: ['old'] })
+    expect(mocks.printLabels).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

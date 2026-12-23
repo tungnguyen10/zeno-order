@@ -7,6 +7,8 @@ export interface AutoPrintSource {
   newIds: Ref<readonly string[]>
   /** Đơn đang làm (PREPARING), không phụ thuộc tab đang mở. */
   preparingIds: Ref<readonly string[]>
+  /** Đơn đã xong (READY/DELIVERING), không phụ thuộc tab đang mở. Thiếu thì coi như rỗng. */
+  readyIds?: Ref<readonly string[]>
   /** Đã có lần tải đầu: lần tải đầu chỉ ghi nhận, không in. */
   loaded: Ref<boolean>
   /** Đơn đang có sẵn trên màn; thiếu thì tải theo ID. */
@@ -17,6 +19,9 @@ export interface AutoPrintSource {
  * Tự in phiếu bếp khi có đơn mới và tem ly khi đơn vừa bắt đầu làm (Giai đoạn 2, F8). Dùng ở màn bếp và trang Đơn hàng.
  *
  * - Chỉ in đơn **mới xuất hiện** giữa hai lần polling, không in lúc trang vừa tải.
+ * - Đơn đi thẳng từ "Chờ làm" sang "Xong" (tick ly duy nhất, "Xong cả đơn", hoặc cả hai bước lọt giữa hai lần polling)
+ *   không bao giờ có mặt ở danh sách đang làm: lần trước còn là đơn mới, lần này đã xong thì cũng in tem. Đơn xong cũ
+ *   quay lại danh sách (khi đơn khác rời đi) không phải đơn mới ở lần trước nên không in lại.
  * - Không dựa vào danh sách của tab đang mở: đơn không có trên màn thì tải theo ID (sửa lỗi Tier 1: đang xem tab khác
  *   thì đơn mới không được tự in).
  * - Nhiều tab trên cùng máy: chỉ tab giữ khóa Web Locks `zeno-autoprint:<cửa hàng>` mới in; danh sách đã in ở
@@ -60,6 +65,7 @@ export function useAutoPrint(storeId: Ref<string | null>, source: AutoPrintSourc
 
   let seenNew: Set<string> | null = null
   let seenPreparing: Set<string> | null = null
+  let seenReady: Set<string> | null = null
   let queue: Promise<void> = Promise.resolve()
 
   onMounted(() => {
@@ -67,6 +73,7 @@ export function useAutoPrint(storeId: Ref<string | null>, source: AutoPrintSourc
       releaseLock()
       seenNew = null
       seenPreparing = null
+      seenReady = null
       if (id) requestLock(id)
     }, { immediate: true })
   })
@@ -107,15 +114,19 @@ export function useAutoPrint(storeId: Ref<string | null>, source: AutoPrintSourc
     queue = queue.then(() => printOnce(store, kind, id)).catch(() => undefined)
   }
 
-  watch([source.newIds, source.preparingIds, source.loaded], ([newIds, preparingIds, loaded]) => {
+  const readyIds = source.readyIds ?? ref<readonly string[]>([])
+  watch([source.newIds, source.preparingIds, readyIds, source.loaded], ([newIds, preparingIds, ready, loaded]) => {
     if (!loaded) return
+    const wasNew = seenNew
     const freshNew = detectNewOrderIds(seenNew, newIds)
     const freshPreparing = detectNewOrderIds(seenPreparing, preparingIds)
+    const skippedToReady = detectNewOrderIds(seenReady, ready).filter(id => wasNew?.has(id))
     seenNew = new Set(newIds)
     seenPreparing = new Set(preparingIds)
+    seenReady = new Set(ready)
     if (!leader.value) return
     if (printer.autoPrint.value) freshNew.forEach(id => enqueue('ticket', id))
-    if (printer.autoPrintLabels.value) freshPreparing.forEach(id => enqueue('labels', id))
+    if (printer.autoPrintLabels.value) [...freshPreparing, ...skippedToReady].forEach(id => enqueue('labels', id))
   })
 
   return { leader, settled: () => queue }

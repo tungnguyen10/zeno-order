@@ -41,16 +41,16 @@ describe('kitchen TV page', { timeout: 30_000 }, () => {
     await renderSuspended(KitchenTvPage)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Trà Sữa Mây')
     const waiting = await screen.findByTestId('tv-lane-waiting')
-    const shown = (lane: HTMLElement) => within(lane).queryAllByTestId(/^tv-(ticket|done)-[A-Z0-9]{6}$/).filter(el => !el.closest('[data-tv-offpage]')).map(el => el.getAttribute('data-testid'))
-    expect(shown(waiting)).toEqual(['tv-ticket-C00000', 'tv-ticket-A00000'])
-    expect(shown(screen.getByTestId('tv-lane-doing'))).toEqual(['tv-ticket-B00000'])
-    expect(shown(screen.getByTestId('tv-lane-done'))).toEqual(['tv-done-D00000'])
+    const shown = (lane: HTMLElement) => within(lane).queryAllByTestId(/^tv-(ticket|done)-[a-z]$/).filter(el => !el.closest('[data-tv-offpage]')).map(el => el.getAttribute('data-testid'))
+    expect(shown(waiting)).toEqual(['tv-ticket-c', 'tv-ticket-a'])
+    expect(shown(screen.getByTestId('tv-lane-doing'))).toEqual(['tv-ticket-b'])
+    expect(shown(screen.getByTestId('tv-lane-done'))).toEqual(['tv-done-d'])
     for (const [lane, name, count] of [['waiting', 'Chờ làm', '2'], ['doing', 'Đang làm', '1'], ['done', 'Xong', '1']] as const) {
       expect(within(screen.getByTestId(`tv-lane-${lane}`)).getByRole('heading', { level: 2 }).textContent).toContain(name)
       expect(screen.getByTestId(`tv-lane-${lane}-count`).textContent?.trim()).toBe(count)
     }
-    expect(screen.getByTestId('tv-ticket-B00000').getAttribute('data-wait')).toBe('late')
-    expect(screen.getByTestId('tv-ticket-C00000').getAttribute('data-wait')).toBe('warn')
+    expect(screen.getByTestId('tv-ticket-b').getAttribute('data-wait')).toBe('late')
+    expect(screen.getByTestId('tv-ticket-c').getAttribute('data-wait')).toBe('warn')
   })
 
   it('shows only orders done in the last 15 minutes and counts the older ones', async () => {
@@ -58,14 +58,14 @@ describe('kitchen TV page', { timeout: 30_000 }, () => {
     mocks.server = fakeBoardServer([order('d', 'READY', 30, { readyAt: readyAgo(2) }), order('e', 'READY', 40, { readyAt: readyAgo(16) })])
     await renderSuspended(KitchenTvPage)
     const lane = await screen.findByTestId('tv-lane-done')
-    await waitFor(() => expect(within(lane).queryAllByTestId(/^tv-done-/).map(el => el.getAttribute('data-testid'))).toEqual(['tv-done-D00000']))
+    await waitFor(() => expect(within(lane).queryAllByTestId(/^tv-done-/).map(el => el.getAttribute('data-testid'))).toEqual(['tv-done-d']))
     expect(screen.getByTestId('tv-lane-done-note').textContent).toBe('+1 đơn xong hơn 15 phút')
   })
 
   it('is view-only: no buttons, links, tabs or checkboxes', async () => {
     mocks.server = fakeBoardServer([order('a', 'NEW', 2), order('b', 'PREPARING', 11), order('d', 'READY', 20, { fulfillmentType: 'PICKUP', tableName: null })])
     await renderSuspended(KitchenTvPage)
-    await screen.findByTestId('tv-ticket-B00000')
+    await screen.findByTestId('tv-ticket-b')
     const tv = screen.getByTestId('kitchen-tv')
     expect(within(tv).queryAllByRole('button')).toEqual([])
     expect(within(tv).queryAllByRole('link')).toEqual([])
@@ -81,7 +81,7 @@ describe('kitchen TV page', { timeout: 30_000 }, () => {
       ] }),
     ])
     await renderSuspended(KitchenTvPage)
-    const ticket = await screen.findByTestId('tv-ticket-B00000')
+    const ticket = await screen.findByTestId('tv-ticket-b')
     expect(within(ticket).getByTestId('tv-ticket-number').textContent).toBe('0007')
     expect(ticket.textContent).toContain('Tại bàn')
     expect(ticket.textContent).toContain('L, Thạch đào')
@@ -96,14 +96,14 @@ describe('kitchen TV page', { timeout: 30_000 }, () => {
   it('a new order shows its cup count, not progress', async () => {
     mocks.server = fakeBoardServer([order('a', 'NEW', 1)])
     await renderSuspended(KitchenTvPage)
-    const ticket = await screen.findByTestId('tv-ticket-A00000')
+    const ticket = await screen.findByTestId('tv-ticket-a')
     expect(within(ticket).getByTestId('tv-ticket-cups').textContent).toBe('2 ly')
   })
 
   it('follows what the tablet does on the next refresh', async () => {
     mocks.server = fakeBoardServer([order('a', 'NEW', 2)])
     await renderSuspended(KitchenTvPage)
-    await screen.findByTestId('tv-ticket-A00000')
+    await screen.findByTestId('tv-ticket-a')
     expect(screen.getByTestId('tv-lane-doing-count').textContent?.trim()).toBe('0')
     // Staff start the order on the tablet; the TV picks it up on its next poll.
     mocks.server.orderOf('a')!.status = 'PREPARING'

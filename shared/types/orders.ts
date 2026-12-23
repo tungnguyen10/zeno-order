@@ -64,9 +64,15 @@ export interface BoardResponse {
   orders: BoardOrder[]
   nextCursor: string | null
   counts: Record<BoardTab, number>
+  /** Đơn mới (NEW) trong 12 giờ qua, mới nhất trước, tối đa 100. */
   newOrderIds: string[]
-  /** Đơn đang làm (cũ nhất trước, tối đa 100), không phụ thuộc tab: trình duyệt tự in tem khi thấy đơn vừa vào đây. */
+  /** Đơn đang làm trong 12 giờ qua (mới nhất trước, tối đa 100), không phụ thuộc tab: trình duyệt tự in tem khi thấy đơn vừa vào đây. */
   preparingOrderIds: string[]
+  /**
+   * Đơn đã xong (READY/DELIVERING) trong 12 giờ qua, mới nhất trước, tối đa 100: đơn đi thẳng từ "Chờ làm" sang "Xong"
+   * vẫn được tự in tem. Tùy chọn để phản hồi cũ vẫn đọc được.
+   */
+  readyOrderIds?: string[]
   /** Đơn khách tự hủy trong 10 phút gần nhất: bếp cần bỏ phiếu đã in. */
   guestCancels: GuestCancelNotice[]
   /** Bàn đang gọi nhân viên / xin thanh toán, chưa ai bấm "Xong" (30 phút gần nhất). Tùy chọn để phản hồi cũ vẫn đọc được. */

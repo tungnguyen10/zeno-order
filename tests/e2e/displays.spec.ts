@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { closeDb, getDb } from '../../server/db/client'
 import { stores } from '../../server/db/schema'
 import { createCategory, createProduct, createTable } from '../support/fixtures'
+import { createOrderRow } from '../support/order-fixtures'
 import { seedCodOrder } from './support/flows'
 import { expectNoHorizontalOverflow } from './support/layout'
 import { signUpAndOnboard } from './support/owner'
@@ -52,7 +53,7 @@ test('the owner makes TV links that open without signing in, and revoking one st
   const tvContext = await browser.newContext({ viewport: TV })
   const tv = await tvContext.newPage()
   await tv.goto(kitchenPath)
-  const ticket = tv.getByTestId('tv-lane-doing').getByTestId(`tv-ticket-${cooking.publicCode}`)
+  const ticket = tv.getByTestId('tv-lane-doing').getByTestId(`tv-ticket-${cooking.id}`)
   await expect(ticket).toBeVisible()
   await expect(ticket).toContainText('Bàn 02')
   await expect(tv.getByTestId('kitchen-tv')).not.toContainText('Chị Lan Bí Mật')
@@ -69,6 +70,26 @@ test('the owner makes TV links that open without signing in, and revoking one st
   await expect(board.getByTestId('menu-tv-qr')).toBeVisible()
   await expect(board.getByTestId('menu-tv')).not.toContainText('Chị Lan Bí Mật')
   await expectFitsScreen(board)
+
+  // A backlog of forgotten orders (61 "Đang làm" from three days ago, 12 served dine-in orders from last night) must
+  // not push today's order off either TV. The kitchen TV only receives the fields it shows.
+  const daysAgo = new Date(Date.now() - 3 * 24 * 3_600_000)
+  for (let i = 0; i < 61; i++) await createOrderRow(ref, { status: 'PREPARING', createdAt: daysAgo })
+  for (let i = 0; i < 12; i++) await createOrderRow(ref, { status: 'READY', fulfillmentType: 'DINE_IN', tableId: table.id, tableLabel: 'Bàn 02', createdAt: new Date(Date.now() - 13 * 3_600_000) })
+  // The same public endpoint the TV polls, asked directly once every row is in.
+  const live = await tvContext.request.get(`${kitchenPath.replace('/tv/', '/api/public/displays/')}/live`)
+  expect(live.ok()).toBe(true)
+  const lanes = await live.json() as { preparing: Record<string, unknown>[], waiting: unknown[], done: unknown[] }
+  expect(lanes.preparing).toHaveLength(60)
+  expect(lanes.preparing.at(-1)!.id).toBe(cooking.id)
+  const allowed = new Set(['id', 'dailyNumber', 'status', 'fulfillmentType', 'tableName', 'notes', 'createdAt', 'items', 'cupsDone', 'cupsTotal', 'readyAt'])
+  for (const order of lanes.preparing) expect(Object.keys(order).filter(key => !allowed.has(key))).toEqual([])
+  for (const secret of ['Chị Lan Bí Mật', '0987654321', cooking.publicCode, cooking.orderNumber, 'totalVnd', 'paymentStatus']) expect(JSON.stringify(lanes)).not.toContain(secret)
+  // A poll that starts after the backlog is in.
+  const menuPoll = await board.waitForRequest(req => req.url().endsWith(`${menuPath.replace('/tv/', '/api/public/displays/')}/live`), { timeout: 15_000 })
+  await menuPoll.response()
+  await expect(board.getByTestId(`menu-tv-table-${cooking.dailyNumber}`)).toContainText('Đang làm')
+  await expect(board.getByTestId(/^menu-tv-table-/)).toHaveCount(1)
 
   // Revoked: the TV stops showing orders at its next refresh.
   page.once('dialog', dialog => void dialog.accept())

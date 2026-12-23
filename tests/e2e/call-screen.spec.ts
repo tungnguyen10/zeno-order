@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { asc, eq } from 'drizzle-orm'
 import { closeDb, getDb } from '../../server/db/client'
 import { orderEvents, orders, stores } from '../../server/db/schema'
+import { addDays, toVnDate } from '../../shared/vn-date'
 import { openStore, pickupBody, seedCartJson, seedMenu } from '../support/checkout-fixtures'
 import { seedCodOrder } from './support/flows'
 import { expectNoHorizontalOverflow } from './support/layout'
@@ -29,6 +30,16 @@ async function placeOrder(request: APIRequestContext, slug: string, body: unknow
 }
 
 const callNumber = (order: { dailyNumber: number }) => String(order.dailyNumber).padStart(4, '0')
+
+/** Every number sits inside its own card: none spills over the card's edge onto the next one. */
+async function expectNumbersFit(page: Page) {
+  const spills = await page.locator('article[data-testid^="call-"]').evaluateAll(cards => cards.flatMap((card) => {
+    const box = card.getBoundingClientRect()
+    const number = card.querySelector('.font-mono')!.getBoundingClientRect()
+    return number.left < box.left || number.right > box.right ? [card.getAttribute('data-testid')] : []
+  }))
+  expect(spills).toEqual([])
+}
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)
 
 test('call screen: a pickup number moves from "Đang làm" to "Mời nhận món", is recalled from Orders, and leaves once handed over', async ({ page, context, request }, testInfo) => {
@@ -96,7 +107,20 @@ test('call screen warns in words when a ready number has waited 10 minutes, and 
     createdAt: new Date(Date.now() - 12 * 60_000),
   })
   const fresh = await seedCodOrder(slug, { status: 'PREPARING', fulfillmentType: 'PICKUP' })
+  for (let i = 0; i < 6; i++) await seedCodOrder(slug, { status: 'PREPARING', fulfillmentType: 'PICKUP' })
   await seedCodOrder(slug, { status: 'READY', fulfillmentType: 'DINE_IN' })
+  // Đặt ngay trước nửa đêm (số của ngày hôm qua), xong sau nửa đêm: vẫn phải được gọi.
+  const yesterday = addDays(toVnDate(new Date()), -1)
+  const beforeMidnight = await seedCodOrder(slug, {
+    status: 'READY', fulfillmentType: 'PICKUP', orderDate: yesterday, dailyNumber: 87, orderNumber: `${yesterday.slice(2).replaceAll('-', '')}-0087`,
+    createdAt: new Date(Date.now() - 7 * 60_000),
+  })
+  // Đơn mang đi bỏ quên từ hôm kia: không lên màn nữa.
+  const twoDaysAgo = addDays(yesterday, -1)
+  await seedCodOrder(slug, {
+    status: 'READY', fulfillmentType: 'PICKUP', orderDate: twoDaysAgo, dailyNumber: 5, orderNumber: `${twoDaysAgo.slice(2).replaceAll('-', '')}-0005`,
+    createdAt: new Date(Date.now() - 2 * 24 * 3_600_000),
+  })
 
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/app/call')
@@ -104,8 +128,10 @@ test('call screen warns in words when a ready number has waited 10 minutes, and 
   await expect(lateCard).toHaveAttribute('data-late', 'true')
   await expect(lateCard).toContainText('Chờ lâu · Xong 12 phút trước')
   await expect(page.getByTestId(`call-preparing-${callNumber(fresh)}`)).toBeVisible()
-  // Dine-in orders are served at the table: never on the call screen.
-  await expect(page.getByTestId(/^call-(ready|preparing)-/)).toHaveCount(2)
+  await expect(page.getByTestId(`call-ready-${callNumber(beforeMidnight)}`)).toBeVisible()
+  // Dine-in orders are served at the table: never on the call screen. Neither is a pickup order forgotten for days.
+  await expect(page.getByTestId(/^call-(ready|preparing)-/)).toHaveCount(9)
+  await expectNumbersFit(page)
 
   // 360px: "Mời nhận món" stacks above "Đang làm".
   const readyHeading = (await page.getByRole('heading', { level: 2, name: /^Mời nhận món/ }).boundingBox())!
@@ -116,6 +142,11 @@ test('call screen warns in words when a ready number has waited 10 minutes, and 
   await page.setViewportSize({ width: 1024, height: 768 })
   await expect(page.getByTestId('sidebar-nav').getByRole('link', { name: 'Gọi số' })).toHaveAttribute('aria-current', 'page')
   await expectNoHorizontalOverflow(page)
+  // Tablets with the sidebar, then a wide screen: the two columns are much narrower than the page.
+  for (const width of [768, 1024, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expectNumbersFit(page)
+  }
 })
 
 test('order history: "Sửa đơn" keeps the guest, search by phone digits or name finds every order, the customer card counts live orders', async ({ page, browser }, testInfo) => {

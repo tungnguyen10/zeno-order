@@ -1,12 +1,14 @@
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { DISPLAY_KIND_LABELS, DISPLAY_LINK_LIMIT, type CreateDisplayLinkInput, type DisplayKind } from '#shared/schemas/displays'
 import type { DisplayLinkDTO, DisplayLinkWithUrl, DisplayTableOrder, PublicDisplayInfo, PublicDisplayLive } from '#shared/types/displays'
 import type { StoreContext } from '../../auth/guards'
 import type { Db, DbOrTx } from '../../db/client'
 import { displayLinks, orderCupProgress, orderItems, orders, stores } from '../../db/schema'
+import { listLatestReadyAt } from '../../repositories/orders'
 import { AppError } from '../../utils/errors'
 import { generateToken, hashToken } from '../../utils/tokens'
 import { listKitchenDisplay } from '../ordering/board'
+import { activeOrderSince } from '../ordering/constants'
 import { attachCups } from '../ordering/cups'
 
 const notFound = () => new AppError('NOT_FOUND', 'Không tìm thấy')
@@ -17,6 +19,8 @@ const LAST_SEEN_EVERY_MS = 5 * 60_000
 /** Đơn tại bàn tối đa trên TV bảng món. */
 const TABLE_ORDERS_LIMIT = 12
 const TABLE_STATUSES = ['NEW', 'PREPARING', 'READY', 'DELIVERING'] as const
+/** Đơn xong hiện trên TV bảng món bao lâu sau lúc xong (cùng ngưỡng 15 phút với cột "Xong" của TV bếp). */
+const READY_SHOWN_MS = 15 * 60_000
 // Món xong (đang mang ra) lên đầu: khách nhìn TV để biết món mình sắp tới.
 const STATUS_ORDER: Record<(typeof TABLE_STATUSES)[number], number> = { READY: 0, DELIVERING: 0, PREPARING: 1, NEW: 2 }
 
@@ -120,8 +124,12 @@ export async function getDisplayInfo(db: DbOrTx, token: string, now = new Date()
   return { kind: display.kind, store: { name: display.store.name, slug: display.store.slug } }
 }
 
-/** Đơn tại bàn đang làm hoặc vừa xong của cửa hàng: chỉ bàn, số đơn, bước làm và tiến độ ly. */
-async function listTableOrders(db: DbOrTx, scope: { orgId: string, storeId: string }): Promise<DisplayTableOrder[]> {
+/**
+ * Đơn tại bàn đang làm hoặc vừa xong của cửa hàng: chỉ bàn, số đơn, bước làm và tiến độ ly. Chỉ đơn đặt trong 12 giờ qua,
+ * mới nhất trước, và đơn xong chỉ trong `READY_SHOWN_MS` sau lúc xong: đơn xong lên đầu, nên đơn xong từ lâu mà nhân viên
+ * quên bấm "Hoàn tất" sẽ chiếm hết chỗ trên TV nếu không bỏ đi. Đơn không có sự kiện sang READY coi như vừa xong.
+ */
+async function listTableOrders(db: DbOrTx, scope: { orgId: string, storeId: string }, now: Date): Promise<DisplayTableOrder[]> {
   const rows = await db
     .select({ id: orders.id, tableName: orders.tableLabel, dailyNumber: orders.dailyNumber, status: orders.status, createdAt: orders.createdAt })
     .from(orders)
@@ -131,8 +139,9 @@ async function listTableOrders(db: DbOrTx, scope: { orgId: string, storeId: stri
       eq(orders.fulfillmentType, 'DINE_IN'),
       inArray(orders.status, [...TABLE_STATUSES]),
       sql`${orders.tableLabel} is not null`,
+      gte(orders.createdAt, activeOrderSince(now)),
     ))
-    .orderBy(asc(orders.createdAt), asc(orders.id))
+    .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(60)
   const ids = rows.map(row => row.id)
   const [items, cups] = ids.length === 0
@@ -149,7 +158,13 @@ async function listTableOrders(db: DbOrTx, scope: { orgId: string, storeId: stri
   for (const item of items) itemsBy.set(item.orderId, [...(itemsBy.get(item.orderId) ?? []), item])
   const cupsBy = new Map<string, Set<number>>()
   for (const cup of cups) cupsBy.set(cup.orderId, (cupsBy.get(cup.orderId) ?? new Set()).add(cup.cupNo))
+  const readyAt = await listLatestReadyAt(db, scope, rows.filter(row => row.status === 'READY' || row.status === 'DELIVERING').map(row => row.id))
+  const servedLongAgo = (id: string) => {
+    const at = readyAt.get(id)
+    return at !== undefined && now.getTime() - at.getTime() >= READY_SHOWN_MS
+  }
   return rows
+    .filter(row => !servedLongAgo(row.id))
     .map((row) => {
       const { cupsDone, cupsTotal } = attachCups(row.status, itemsBy.get(row.id) ?? [], cupsBy.get(row.id) ?? new Set())
       return { id: row.id, tableName: row.tableName!, dailyNumber: row.dailyNumber, status: row.status as DisplayTableOrder['status'], cupsDone, cupsTotal, at: row.createdAt.getTime() }
@@ -167,5 +182,5 @@ export async function getDisplayLive(db: DbOrTx, token: string, now = new Date()
     const lanes = await listKitchenDisplay(db, scope)
     return { kind: 'KITCHEN', ...lanes, pausedUntil, serverTime: now.toISOString() }
   }
-  return { kind: 'MENU', tables: await listTableOrders(db, scope), isAcceptingOrders: display.store.isAcceptingOrders, pausedUntil, serverTime: now.toISOString() }
+  return { kind: 'MENU', tables: await listTableOrders(db, scope, now), isAcceptingOrders: display.store.isAcceptingOrders, pausedUntil, serverTime: now.toISOString() }
 }

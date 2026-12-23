@@ -19,6 +19,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const counts = ref<TabCounts>(emptyCounts())
   const newOrderIds = ref<string[]>([])
   const preparingOrderIds = ref<string[]>([])
+  const readyOrderIds = ref<string[]>([])
   const guestCancels = ref<GuestCancelNotice[]>([])
   const tableRequests = ref<TableRequestNotice[]>([])
   /** Yêu cầu vừa bấm "Xong": ẩn ngay, kể cả khi lượt polling đang chạy dở còn trả về nó. */
@@ -59,6 +60,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     newOrderIds.value = res.newOrderIds
     // Server cũ (đang deploy dở) chưa có trường này.
     preparingOrderIds.value = res.preparingOrderIds ?? []
+    readyOrderIds.value = res.readyOrderIds ?? []
     guestCancels.value = res.guestCancels ?? []
     tableRequests.value = (res.tableRequests ?? []).filter(request => !resolvedRequests.has(request.id))
     lastUpdated.value = res.serverTime
@@ -77,6 +79,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
       counts.value = emptyCounts()
       newOrderIds.value = []
       preparingOrderIds.value = []
+      readyOrderIds.value = []
       guestCancels.value = []
       tableRequests.value = []
       resolvedRequests.clear()
@@ -364,7 +367,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   }
 
   return {
-    tab, orders, counts, newOrderIds, preparingOrderIds, guestCancels, tableRequests, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, busyCups, callLocked,
+    tab, orders, counts, newOrderIds, preparingOrderIds, readyOrderIds, guestCancels, tableRequests, nextCursor, loading, loadingMore, loadError, stale, lastUpdated, busyIds, busyCups, callLocked,
     reload, refresh, loadMore, advance, markPaid, call, tickCup, showCup, resolveRequest,
   }
 }

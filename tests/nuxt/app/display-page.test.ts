@@ -57,7 +57,7 @@ describe('TV page opened from a store link', { timeout: 30_000 }, () => {
     await tick()
     const tv = await screen.findByTestId('kitchen-tv')
     expect(tv.textContent).toContain('Trà Sữa Mây')
-    await waitFor(() => expect(within(screen.getByTestId('tv-lane-waiting')).getByTestId('tv-ticket-A00000')).toBeTruthy())
+    await waitFor(() => expect(within(screen.getByTestId('tv-lane-waiting')).getByTestId('tv-ticket-a')).toBeTruthy())
     expect(within(tv).queryAllByRole('button')).toHaveLength(0)
   })
 

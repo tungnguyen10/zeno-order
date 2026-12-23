@@ -12,10 +12,11 @@ const kitchen = useKitchenQueue(storeId)
 const { orders, waiting, preparing, done, busyIds, busyCups, callLocked, loading, loadError, stale, hasMore, waitingCount } = kitchen
 const loaded = computed(() => kitchen.lastUpdated.value !== null)
 const { soundOn, toggleSound } = useOrderAlerts(kitchen.newOrderIds, storeId, loaded, kitchen.guestCancels, kitchen.tableRequests)
-// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm) nếu máy này bật trong "Máy in".
+// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm, hoặc đi thẳng sang xong) nếu máy này bật trong "Máy in".
 useAutoPrint(storeId, {
   newIds: kitchen.newOrderIds,
   preparingIds: kitchen.preparingOrderIds,
+  readyIds: kitchen.readyOrderIds,
   loaded,
   find: id => orders.value.find(order => order.id === id),
 })

@@ -431,3 +431,21 @@ Nguồn: `~/Downloads/xu_t_i_u_ch_nh_b_sung_plan_giai_o_n_2.md` (đề xuất đ
 | 2.3 | Giữ tên/SĐT khi "Sửa đơn" và gắn đúng khách: đã có sẵn nhờ `clearAfterSuccess`, chỉ thêm test | D (nuxt + `edit-order-customer.test.ts` + e2e) |
 
 **Tạm hoãn (rev 6, theo yêu cầu 2026-12-14):** toàn bộ khung kết nối đối tác giao hàng (cũ là phần E, kèm Quyết định 10–13) đã **gỡ khỏi plan này** và chuyển sang `2026-12-14-delivery-partner-framework-DEFERRED.md`. Hai lỗi 3.1 (`verifyWebhook` của stub) và 3.2 (vòng đời PII của sự kiện thô) vì thế không còn thuộc Giai đoạn 2; cả hai đã được sửa sẵn trong file hoãn. Mục lục các phần còn lại: A, B, C, D (Test). Migration Giai đoạn 2 khi đó chỉ còn một (`0011`, sau đổi thành `0012`; rev 8 thêm `0013`).
+
+**Sửa sau review nhánh gộp phase 1 + 2 (2026-12-23):**
+- **Giới hạn đơn mỗi bàn/SĐT.**
+  - Không đếm đơn đã xong (READY/DELIVERING) mà đã thu tiền. Nhờ vậy bàn vừa "Thu cả bàn" mà chưa "Hoàn tất" vẫn gọi món tiếp được ngay.
+  - Chỉ đếm đơn đặt trong 12 giờ qua (`ACTIVE_ORDER_MAX_AGE_MS`).
+- **Màn gọi số.**
+  - Lấy đơn của hôm nay, cộng đơn đặt trong 4 giờ qua (đơn đặt trước nửa đêm), xếp theo giờ đặt.
+  - Không dùng cửa sổ dài hơn, để số hôm qua bị bỏ quên không trùng với số cùng giá trị của hôm nay.
+  - Mỗi cột là một container riêng; số thẻ một hàng dùng `auto-fill` theo bề ngang cột. Trước đây số tràn khỏi thẻ, kể cả ở 360px.
+- **TV bảng món.** Chỉ đơn trong 12 giờ qua, mới nhất trước. Đơn xong chỉ hiện 15 phút sau lúc xong.
+- **TV bếp mở bằng link.**
+  - Lấy 60 đơn mới nhất mỗi nhóm rồi xếp cũ nhất trước.
+  - Trả `KitchenDisplayOrder`, chỉ gồm các trường TV hiện: không tiền, thanh toán, phường/khu giao, mã tra cứu hay số đơn đầy đủ.
+- **Danh sách ID.**
+  - `newOrderIds` / `preparingOrderIds` / `readyOrderIds` (mới) chỉ lấy đơn trong 12 giờ, mới nhất trước.
+  - `readyOrderIds` xếp theo `updated_at`, nên đơn đặt từ trước mà vừa xong vẫn có mặt.
+- **Bỏ giới hạn "không tự in tem" ở F.** Đơn lần polling trước còn là đơn mới mà lần này đã ở `readyOrderIds` thì tự in tem.
+- **Còn mở.** Màn bếp tablet tải 30 đơn cũ nhất mỗi cột (thiết kế phase 1). Quán tồn hơn 30 đơn xong chưa "Hoàn tất" thì đơn vừa xong không hiện ở cột "Xong". Chưa đổi, chờ chốt UX.

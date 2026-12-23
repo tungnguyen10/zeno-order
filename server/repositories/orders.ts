@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
 import type { OrderStatus, PaymentStatus } from '#shared/enums'
 import type { OrderEventType } from '#shared/order-flow'
 import type { DbOrTx } from '../db/client'
@@ -53,13 +53,25 @@ export async function countByStatus(db: DbOrTx, scope: OrderScope): Promise<Part
   return Object.fromEntries(rows.map(row => [row.status, row.count]))
 }
 
-export async function listStatusIds(db: DbOrTx, scope: OrderScope, status: OrderStatus, limit: number): Promise<string[]> {
+/**
+ * ID các đơn ở `statuses` tạo từ `since`, **mới nhất trước**: dùng để phát hiện đơn vừa vào một trạng thái (báo đơn mới,
+ * tự in). Lấy cũ nhất trước thì khi tồn hơn `limit` đơn bị bỏ quên, đơn mới không bao giờ lọt vào danh sách.
+ * `newestBy: 'updatedAt'` xếp theo lần đổi gần nhất (gần với lúc vào trạng thái), cho trạng thái mà đơn đặt từ lâu vẫn
+ * có thể vừa mới vào, như đã xong khi quán tồn nhiều đơn xong chưa đóng.
+ */
+export async function listStatusIds(
+  db: DbOrTx,
+  scope: OrderScope,
+  statuses: readonly OrderStatus[],
+  opts: { since: Date, limit: number, newestBy?: 'createdAt' | 'updatedAt' },
+): Promise<string[]> {
+  const key = opts.newestBy === 'updatedAt' ? orders.updatedAt : orders.createdAt
   const rows = await db
     .select({ id: orders.id })
     .from(orders)
-    .where(and(inScope(scope), eq(orders.status, status)))
-    .orderBy(asc(orders.createdAt), asc(orders.id))
-    .limit(limit)
+    .where(and(inScope(scope), inArray(orders.status, [...statuses]), gte(orders.createdAt, opts.since)))
+    .orderBy(desc(key), desc(orders.id))
+    .limit(opts.limit)
   return rows.map(row => row.id)
 }
 

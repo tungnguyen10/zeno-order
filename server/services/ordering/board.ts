@@ -4,6 +4,7 @@ import { ALL_CUPS_DONE_STATUSES, cancelledByFromEvent, TAB_STATUSES, type BoardT
 import { escapeLike, formatOrderNumber, parseOrderQuery } from '#shared/order-number'
 import { optionLabels } from '#shared/order-snapshot'
 import type { BoardOrder, BoardOrderItem, BoardResponse, CustomerSummary, OrderDetailResponse, OrderSearchResponse } from '#shared/types/orders'
+import type { KitchenDisplayOrder } from '#shared/types/displays'
 import type { StoreContext } from '../../auth/guards'
 import type { DbOrTx } from '../../db/client'
 import { buildOrderFlags, FLAGGED_STATUSES } from '#shared/order-flags'
@@ -12,13 +13,21 @@ import { countByStatus, countGuestCancelsByPhone, countOpenOrdersByTable, findBo
 import { listCupProgress } from '../../repositories/cup-progress'
 import { AppError } from '../../utils/errors'
 import { attachCups } from './cups'
+import { activeOrderSince } from './constants'
 import { listOpenTableRequests } from './table-requests'
 
 const PAGE_SIZE = 30
 const SEARCH_LIMIT = 30
-const NEW_IDS_LIMIT = 100
-/** Đơn đang làm gần nhất (để tự in tem khi đơn vừa bắt đầu làm, dù đang mở tab nào). */
-const PREPARING_IDS_LIMIT = 100
+/**
+ * Số ID tối đa mỗi danh sách "đơn vừa vào trạng thái" (đơn mới, đang làm, đã xong), mới nhất trước và chỉ đơn trong
+ * 12 giờ qua: trình duyệt so hai lần polling để báo đơn mới và tự in phiếu bếp/tem ly, dù đang mở tab nào.
+ */
+const STATUS_IDS_LIMIT = 100
+/**
+ * Đơn đã xong: đơn đi thẳng từ "Chờ làm" sang "Xong" (tick ly duy nhất, "Xong cả đơn") vẫn được tự in tem. Xếp theo lần
+ * đổi gần nhất: quán tồn nhiều đơn xong chưa đóng thì đơn đặt từ trước mà vừa xong vẫn nằm trong danh sách.
+ */
+const READY_ID_STATUSES = ['READY', 'DELIVERING'] as const
 const GUEST_CANCEL_WINDOW_MS = 10 * 60_000
 const GUEST_CANCEL_LIMIT = 20
 const PG_TIMESTAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:?\d{2})?$/
@@ -154,7 +163,8 @@ export async function listBoard(
   const cursor = input.cursor ? decodeCursor(input.cursor) : undefined
 
   const now = new Date()
-  const [rows, counts, newOrderIds, preparingOrderIds, guestCancels, tableRequests] = await Promise.all([
+  const since = activeOrderSince(now)
+  const [rows, counts, newOrderIds, preparingOrderIds, readyOrderIds, guestCancels, tableRequests] = await Promise.all([
     listOrders(db, scope, {
       statuses: TAB_STATUSES[input.tab],
       direction: input.tab === 'other' ? 'desc' : 'asc',
@@ -162,8 +172,9 @@ export async function listBoard(
       cursor,
     }),
     countByStatus(db, scope),
-    listStatusIds(db, scope, 'NEW', NEW_IDS_LIMIT),
-    listStatusIds(db, scope, 'PREPARING', PREPARING_IDS_LIMIT),
+    listStatusIds(db, scope, ['NEW'], { since, limit: STATUS_IDS_LIMIT }),
+    listStatusIds(db, scope, ['PREPARING'], { since, limit: STATUS_IDS_LIMIT }),
+    listStatusIds(db, scope, READY_ID_STATUSES, { since, limit: STATUS_IDS_LIMIT, newestBy: 'updatedAt' }),
     listRecentGuestCancels(db, scope, new Date(now.getTime() - GUEST_CANCEL_WINDOW_MS), GUEST_CANCEL_LIMIT),
     listOpenTableRequests(db, scope, now),
   ])
@@ -197,6 +208,7 @@ export async function listBoard(
     },
     newOrderIds,
     preparingOrderIds,
+    readyOrderIds,
     guestCancels: guestCancels.map(row => ({ id: row.id, publicCode: row.publicCode, dailyNumber: row.dailyNumber, at: row.at.toISOString() })),
     tableRequests,
     serverTime: now.toISOString(),
@@ -283,34 +295,47 @@ export async function searchStoreOrders(db: DbOrTx, ctx: StoreContext, q: string
 const DISPLAY_LANE_LIMIT = 60
 
 export interface KitchenDisplayLanes {
-  waiting: BoardOrder[]
-  preparing: BoardOrder[]
-  done: BoardOrder[]
+  waiting: KitchenDisplayOrder[]
+  preparing: KitchenDisplayOrder[]
+  done: KitchenDisplayOrder[]
+}
+
+/** Đơn cho TV bếp mở bằng link: chỉ các trường TV hiện (xem `KitchenDisplayOrder`), dựng tường minh từng trường. */
+function toKitchenDisplayOrder(row: OrderRow, baseItems: BaseItem[], doneCupNos: ReadonlySet<number>, readyAt: Date | undefined): KitchenDisplayOrder {
+  const { items, cupsDone, cupsTotal } = attachCups(row.status, baseItems, doneCupNos)
+  return {
+    id: row.id,
+    dailyNumber: row.dailyNumber,
+    status: row.status,
+    fulfillmentType: row.fulfillmentType,
+    tableName: row.tableLabel,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+    items: items.map(item => ({ id: item.id, name: item.name, qty: item.qty, options: item.options, note: item.note, cups: item.cups })),
+    cupsDone,
+    cupsTotal,
+    ...(readyAt ? { readyAt: readyAt.toISOString() } : {}),
+  }
 }
 
 /**
  * Ba cột của bếp cho TV mở bằng link riêng (không đăng nhập): đơn chờ làm, đang làm, đã xong chờ giao, cũ nhất trước.
- * Không bao giờ trả tên, SĐT hay địa chỉ của khách, cũng không trả cờ cảnh báo (cờ "SĐT hay hủy" là dữ liệu nội bộ).
+ * Mỗi nhóm lấy `DISPLAY_LANE_LIMIT` đơn **mới nhất** rồi mới xếp cũ nhất trước: tồn nhiều đơn bị bỏ quên thì đơn mới vẫn
+ * lên TV. Không trả dữ liệu khách, tiền hay thanh toán, cũng không trả cờ cảnh báo (cờ "SĐT hay hủy" là dữ liệu nội bộ).
  */
 export async function listKitchenDisplay(db: DbOrTx, scope: OrderScope): Promise<KitchenDisplayLanes> {
   const [cooking, finished] = await Promise.all([
-    listOrders(db, scope, { statuses: ['NEW', 'PREPARING'], direction: 'asc', limit: DISPLAY_LANE_LIMIT }),
-    listOrders(db, scope, { statuses: READY_LANE_STATUSES, direction: 'asc', limit: DISPLAY_LANE_LIMIT }),
+    listOrders(db, scope, { statuses: ['NEW', 'PREPARING'], direction: 'desc', limit: DISPLAY_LANE_LIMIT }),
+    listOrders(db, scope, { statuses: READY_LANE_STATUSES, direction: 'desc', limit: DISPLAY_LANE_LIMIT }),
   ])
-  const rows = [...cooking.slice(0, DISPLAY_LANE_LIMIT), ...finished.slice(0, DISPLAY_LANE_LIMIT)].map(row => row.order)
+  const rows = [...cooking.slice(0, DISPLAY_LANE_LIMIT).reverse(), ...finished.slice(0, DISPLAY_LANE_LIMIT).reverse()].map(row => row.order)
   const [itemRows, doneCups, readyAt] = await Promise.all([
     listItems(db, scope, rows.map(row => row.id)),
     doneCupsFor(db, scope, rows),
     readyAtFor(db, scope, rows),
   ])
   const items = groupItems(itemRows)
-  const view = (row: OrderRow): BoardOrder => ({
-    ...toBoardOrder(row, items.get(row.id) ?? [], doneCups.get(row.id) ?? NONE),
-    customerName: null,
-    customerPhone: null,
-    address: null,
-    ...(readyAt.has(row.id) ? { readyAt: readyAt.get(row.id)!.toISOString() } : {}),
-  })
+  const view = (row: OrderRow) => toKitchenDisplayOrder(row, items.get(row.id) ?? [], doneCups.get(row.id) ?? NONE, readyAt.get(row.id))
   const lanes: KitchenDisplayLanes = { waiting: [], preparing: [], done: [] }
   for (const row of rows) {
     if (row.status === 'NEW') lanes.waiting.push(view(row))

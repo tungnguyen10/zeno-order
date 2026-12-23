@@ -48,7 +48,7 @@ export interface KitchenItemTotal {
  * Tổng số phần còn phải làm: cùng món và cùng bộ option thì cộng dồn, ghi chú riêng từng dòng không tách nhóm.
  * Ly đã tick xong không tính nữa; dòng đã xong hết thì bỏ hẳn.
  */
-export function aggregateItems(orders: readonly BoardOrder[]): KitchenItemTotal[] {
+export function aggregateItems(orders: readonly { items: readonly Pick<BoardOrder['items'][number], 'name' | 'options' | 'qty' | 'cups'>[] }[]): KitchenItemTotal[] {
   const totals = new Map<string, KitchenItemTotal>()
   for (const order of orders) {
     for (const item of order.items) {

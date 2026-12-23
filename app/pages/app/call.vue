@@ -138,25 +138,27 @@ const empty = computed(() => preparing.value.length === 0 && ready.value.length 
     </ZCard>
 
     <!-- 360px: xếp dọc, "Mời nhận món" lên trên. Rộng: hai cột, "Mời nhận món" bên phải và to hơn. -->
+    <!-- Mỗi cột là một container riêng: số thẻ một hàng và cỡ số tính theo bề ngang của cột, không theo cả trang
+         (tablet có thanh bên: cột hẹp hơn nhiều so với trang, thẻ chia theo trang thì số tràn ra và đè lên nhau). -->
     <div v-else class="flex flex-col gap-4 @min-[720px]:grid @min-[720px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[720px]:items-start">
-      <section aria-labelledby="call-ready" aria-live="polite" class="flex flex-col gap-3 @min-[720px]:order-2">
+      <section aria-labelledby="call-ready" aria-live="polite" class="@container flex flex-col gap-3 @min-[720px]:order-2">
         <h2 id="call-ready" class="text-xl font-semibold text-default">
           Mời nhận món <span class="text-muted">({{ ready.length }})</span>
         </h2>
         <p v-if="ready.length === 0" class="text-muted">Chưa có món nào xong.</p>
-        <ul v-else class="grid grid-cols-2 gap-3 @min-[480px]:grid-cols-3" data-testid="call-ready">
+        <ul v-else class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3 @min-[400px]:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] @min-[720px]:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]" data-testid="call-ready">
           <li v-for="item in ready" :key="item.id">
             <AppCallNumberCard :item="item" kind="ready" :now-ms="serverNow" :highlight="item.id === highlightId" />
           </li>
         </ul>
       </section>
 
-      <section aria-labelledby="call-preparing" class="flex flex-col gap-3 @min-[720px]:order-1">
+      <section aria-labelledby="call-preparing" class="@container flex flex-col gap-3 @min-[720px]:order-1">
         <h2 id="call-preparing" class="text-xl font-semibold text-default">
           Đang làm <span class="text-muted">({{ preparing.length }})</span>
         </h2>
         <p v-if="preparing.length === 0" class="text-muted">Không có đơn đang làm.</p>
-        <ul v-else class="grid grid-cols-3 gap-3 @min-[480px]:grid-cols-4" data-testid="call-preparing">
+        <ul v-else class="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3 @min-[720px]:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]" data-testid="call-preparing">
           <li v-for="item in preparing" :key="item.id">
             <AppCallNumberCard :item="item" kind="preparing" :now-ms="serverNow" />
           </li>

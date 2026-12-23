@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { closeDb } from '../../server/db/client'
+import { eq } from 'drizzle-orm'
+import { closeDb, getDb } from '../../server/db/client'
+import { orders } from '../../server/db/schema'
 import { createOrderItem } from '../support/order-fixtures'
 import { seedCodOrder } from './support/flows'
 import { expectNoHorizontalOverflow } from './support/layout'
@@ -134,4 +136,27 @@ test('with "Tự in tem khi bắt đầu làm" on, starting an order prints its 
   await expect(ticket).toBeVisible()
   await page.waitForTimeout(6000)
   expect(await printed(page)).toHaveLength(0)
+})
+
+test('with "Tự in tem khi bắt đầu làm" on, an order finished straight from "Chờ làm" ("Xong cả đơn") still gets its labels, once', async ({ page }, testInfo) => {
+  test.slow()
+  await recordPrints(page)
+  const { slug } = await signUpAndOnboard(page, testInfo, 'Quán Xong Thẳng')
+  const { order, number } = await seedThreeCups(slug, { status: 'NEW' })
+  await page.goto('/app/kitchen')
+  const ticket = page.getByTestId(`kitchen-ticket-${order.publicCode}`)
+  await expect(ticket).toBeVisible()
+  await page.getByRole('button', { name: 'Cài đặt in bếp' }).click()
+  await page.getByRole('switch', { name: 'Tự in tem khi bắt đầu làm' }).click()
+  await expect(page.getByRole('switch', { name: 'Tự in tem khi bắt đầu làm' })).toBeChecked()
+  await page.keyboard.press('Escape')
+
+  // Never "Bắt đầu làm": the order goes from waiting to done in one tap.
+  await ticket.getByRole('button', { name: 'Xong cả đơn' }).click()
+  await expect.poll(async () => (await getDb().select({ status: orders.status }).from(orders).where(eq(orders.id, order.id)))[0]!.status).toBe('READY')
+  await expect.poll(async () => (await printed(page)).length, { timeout: 10_000 }).toBe(1)
+  const job = (await printed(page))[0]!
+  expect(labelsIn(job)).toEqual([`${number}-1`, `${number}-2`, `${number}-3`])
+  await page.waitForTimeout(6000)
+  expect(await printed(page)).toHaveLength(1)
 })

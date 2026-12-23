@@ -15,10 +15,11 @@ const search = useOrderSearch(storeId)
 const { tab, orders, counts, nextCursor, loading, loadingMore, loadError, stale, busyIds } = board
 const { soundOn, toggleSound } = useOrderAlerts(board.newOrderIds, storeId, computed(() => board.lastUpdated.value !== null), board.guestCancels, board.tableRequests)
 
-// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm), dù đang mở tab nào: đơn không có trong tab thì tải theo ID.
+// Tự in phiếu bếp (đơn mới) và tem ly (đơn vừa bắt đầu làm, hoặc đi thẳng sang xong), dù đang mở tab nào: đơn không có trong tab thì tải theo ID.
 useAutoPrint(storeId, {
   newIds: board.newOrderIds,
   preparingIds: board.preparingOrderIds,
+  readyIds: board.readyOrderIds,
   loaded: computed(() => board.lastUpdated.value !== null),
   find: id => orders.value.find(order => order.id === id),
 })

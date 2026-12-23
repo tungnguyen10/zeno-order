@@ -19,8 +19,11 @@ export const PAYMENT_METHOD_LABELS = {
   BANK_MANUAL: 'chuyển khoản (chủ quán xác nhận)',
 } as const
 
-/** "Tại bàn · Bàn 5", "Giao hàng · Phường Bến Nghé" hoặc chỉ hình thức nhận. Dùng chung cho thẻ đơn và thẻ bếp. */
-export function orderPlaceLabel(order: Pick<BoardOrder, 'fulfillmentType' | 'tableName' | 'deliveryWardName' | 'deliveryZoneName'>): string {
+/**
+ * "Tại bàn · Bàn 5", "Giao hàng · Phường Bến Nghé" hoặc chỉ hình thức nhận. Dùng chung cho thẻ đơn và thẻ bếp. TV bếp mở
+ * bằng link không nhận phường, khu giao nên chỉ ghi "Giao hàng".
+ */
+export function orderPlaceLabel(order: Pick<BoardOrder, 'fulfillmentType' | 'tableName'> & Partial<Pick<BoardOrder, 'deliveryWardName' | 'deliveryZoneName'>>): string {
   const { fulfillmentType, tableName, deliveryWardName, deliveryZoneName } = order
   if (fulfillmentType === 'DINE_IN' && tableName) return `${FULFILLMENT_LABELS.DINE_IN} · ${tableName}`
   const place = fulfillmentType === 'DELIVERY' ? (deliveryWardName ?? deliveryZoneName) : null

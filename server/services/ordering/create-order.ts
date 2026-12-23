@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { customerNameSearch } from '#shared/order-number'
 import { orderTotals, priceLine, validateSelection, type OptionGroupRule } from '#shared/pricing'
 import { evaluateOpen, type OpeningHours } from '#shared/store-hours'
@@ -15,7 +15,7 @@ import { generateToken, hashToken } from '../../utils/tokens'
 import { upsertCustomerForOrder } from '../customers/upsert-customer'
 import { createPaymentAttempt, getActiveQrForOrder, requireBankQrReceiver } from '../payments/attempts'
 import { notifyNewOrder } from '../push/notify'
-import { CHECKOUT_RATE_LIMIT, MAX_OPEN_ORDERS_PER_PHONE, MAX_OPEN_ORDERS_PER_TABLE, MAX_PENDING_TRANSFERS, MAX_PUBLIC_CODE_ATTEMPTS, OPEN_ORDER_STATUSES } from './constants'
+import { activeOrderSince, CHECKOUT_RATE_LIMIT, MAX_OPEN_ORDERS_PER_PHONE, MAX_OPEN_ORDERS_PER_TABLE, MAX_PENDING_TRANSFERS, MAX_PUBLIC_CODE_ATTEMPTS, OPEN_ORDER_STATUSES } from './constants'
 import { allocateOrderNumber } from './daily-number'
 import { generatePublicCode } from './public-code'
 import { consumeRateLimit } from './rate-limit'
@@ -236,8 +236,11 @@ async function prepareOrder(tx: Tx, store: PublicStore, input: CheckoutInput) {
  * Giới hạn theo ngữ cảnh thay vì IP (khách dùng chung Wi-Fi quán có chung một IP): số đơn bếp đang làm dở
  * của một bàn (tại bàn) hoặc một SĐT (mang đi/giao), và số đơn chuyển khoản còn treo. Khoá advisory theo
  * bàn/SĐT để hai request đồng thời không cùng lọt qua phép đếm.
+ *
+ * Đơn đã xong món và đã thu tiền không đếm (nhân viên thu cả bàn nhưng quên bấm "Hoàn tất" thì đơn vẫn ở READY), và chỉ
+ * đếm đơn trong 12 giờ qua: đơn bỏ quên chưa thu tiền cũng không chặn bàn/SĐT đó sang hôm sau.
  */
-async function assertWithinOpenOrderLimits(tx: Tx, store: PublicStore, input: CheckoutInput, place: Place): Promise<void> {
+async function assertWithinOpenOrderLimits(tx: Tx, store: PublicStore, input: CheckoutInput, place: Place, now = new Date()): Promise<void> {
   const target = place.tableId
     ? { key: `table:${place.tableId}`, match: eq(orders.tableId, place.tableId), max: MAX_OPEN_ORDERS_PER_TABLE, subject: 'Bàn này' }
     : input.customer.phone
@@ -248,11 +251,13 @@ async function assertWithinOpenOrderLimits(tx: Tx, store: PublicStore, input: Ch
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`open-orders:${target.key}`}))`)
   const [row] = await tx
     .select({
-      open: sql<number>`count(*) filter (where ${inArray(orders.status, [...OPEN_ORDER_STATUSES])})::int`,
+      // Đơn đã xong món và đã thu tiền (thường là "Thu cả bàn") không còn là việc dở của bếp hay của quầy, dù nhân viên
+      // chưa bấm "Hoàn tất": không đếm, để khách kế tiếp ngồi bàn đó gọi món được ngay.
+      open: sql<number>`count(*) filter (where ${inArray(orders.status, [...OPEN_ORDER_STATUSES])} and not (${inArray(orders.status, ['READY', 'DELIVERING'])} and ${orders.paymentStatus} = 'PAID'))::int`,
       pendingTransfers: sql<number>`count(*) filter (where ${orders.status} = 'AWAITING_PAYMENT' and ${orders.paymentStatus} = 'PENDING')::int`,
     })
     .from(orders)
-    .where(and(eq(orders.orgId, store.orgId), eq(orders.storeId, store.id), target.match))
+    .where(and(eq(orders.orgId, store.orgId), eq(orders.storeId, store.id), target.match, gte(orders.createdAt, activeOrderSince(now))))
   if ((row?.open ?? 0) >= target.max) {
     throw new AppError('RATE_LIMITED', `${target.subject} đang có ${target.max} đơn chưa xong, vui lòng chờ món hoặc báo nhân viên`, {
       reason: 'OPEN_ORDERS_LIMIT',

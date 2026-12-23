@@ -8,10 +8,11 @@ import { setProductAvailability } from '../../server/services/catalog/products'
 import { listBoard } from '../../server/services/ordering/board'
 import { cancelOrder } from '../../server/services/ordering/cancel-order'
 import { changeOrderStatus } from '../../server/services/ordering/change-status'
-import { MAX_OPEN_ORDERS_PER_PHONE, MAX_OPEN_ORDERS_PER_TABLE, MAX_PENDING_TRANSFERS } from '../../server/services/ordering/constants'
+import { ACTIVE_ORDER_MAX_AGE_MS, MAX_OPEN_ORDERS_PER_PHONE, MAX_OPEN_ORDERS_PER_TABLE, MAX_PENDING_TRANSFERS } from '../../server/services/ordering/constants'
 import { createOrder } from '../../server/services/ordering/create-order'
 import { cancelOrderByGuest } from '../../server/services/ordering/guest-cancel'
 import { getPublicOrderView } from '../../server/services/ordering/public-view'
+import { collectTableBill } from '../../server/services/ordering/table-bill'
 import { recordBankTransaction } from '../../server/services/payments/record-bank-transaction'
 import { AppError } from '../../server/utils/errors'
 import { generateToken, hashToken } from '../../server/utils/tokens'
@@ -159,6 +160,43 @@ describe('H1 — open-order caps per table and per phone', () => {
     for (let i = 0; i < MAX_OPEN_ORDERS_PER_TABLE; i++) await place(dineInBody(menu))
     const error = await appError(place(dineInBody(menu)))
     expect(error).toMatchObject({ code: 'RATE_LIMITED', details: { reason: 'OPEN_ORDERS_LIMIT', max: MAX_OPEN_ORDERS_PER_TABLE } })
+  })
+
+  it('a table collected with "Thu cả bàn" but never closed with "Hoàn tất" is free for the next guests right away', async () => {
+    for (let i = 0; i < MAX_OPEN_ORDERS_PER_TABLE; i++) await place(dineInBody(menu))
+    const placed = await getDb().select().from(orders)
+    await getDb().update(orders).set({ status: 'READY' })
+    const bill = await collectTableBill(getDb(), ctxOf(), placed[0]!.id, { orderIds: placed.map(o => o.id), expectedTotalVnd: placed.reduce((sum, o) => sum + o.totalVnd, 0) })
+    expect(bill.paidCount).toBe(MAX_OPEN_ORDERS_PER_TABLE)
+    // Đã thu cả bàn, đơn vẫn READY vì chưa ai bấm "Hoàn tất": khách kế tiếp ngồi bàn đó gọi món được ngay.
+    expect(await rowOf(placed[0]!.id)).toMatchObject({ status: 'READY', paymentStatus: 'PAID' })
+    expect((await place(dineInBody(menu))).replayed).toBe(false)
+  })
+
+  it('still counts orders the kitchen is making even when they are already paid, and ready orders not yet paid', async () => {
+    const seat = { fulfillmentType: 'DINE_IN' as const, tableId: menu.table.id, tableLabel: 'Bàn 05', customerPhone: null }
+    await createOrderRow(tenant.store, { ...seat, status: 'PREPARING', paymentStatus: 'PAID' })
+    await createOrderRow(tenant.store, { ...seat, status: 'READY', paymentStatus: 'UNPAID' })
+    await createOrderRow(tenant.store, { ...seat, status: 'NEW' })
+    await createOrderRow(tenant.store, { ...seat, status: 'READY', paymentStatus: 'PAID' })
+    expect(await appError(place(dineInBody(menu)))).toMatchObject({ code: 'RATE_LIMITED', details: { reason: 'OPEN_ORDERS_LIMIT' } })
+  })
+
+  it('stops counting a table\'s unpaid forgotten orders after 12 hours', async () => {
+    for (let i = 0; i < MAX_OPEN_ORDERS_PER_TABLE; i++) await place(dineInBody(menu))
+    await getDb().update(orders).set({ status: 'READY' })
+    expect(await appError(place(dineInBody(menu)))).toMatchObject({ code: 'RATE_LIMITED', details: { reason: 'OPEN_ORDERS_LIMIT' } })
+    // Sáng hôm sau (quá 12 giờ): khách mới ngồi bàn đó đặt được.
+    await getDb().update(orders).set({ createdAt: new Date(Date.now() - ACTIVE_ORDER_MAX_AGE_MS - 60_000) })
+    expect((await place(dineInBody(menu))).replayed).toBe(false)
+  })
+
+  it('stops counting a phone\'s forgotten ready orders after 12 hours', async () => {
+    for (let i = 0; i < MAX_OPEN_ORDERS_PER_PHONE; i++) await place(pickupBody(menu))
+    await getDb().update(orders).set({ status: 'READY', createdAt: new Date(Date.now() - ACTIVE_ORDER_MAX_AGE_MS + 60_000) })
+    expect(await appError(place(pickupBody(menu)))).toMatchObject({ code: 'RATE_LIMITED', details: { reason: 'OPEN_ORDERS_LIMIT' } })
+    await getDb().update(orders).set({ createdAt: new Date(Date.now() - ACTIVE_ORDER_MAX_AGE_MS - 60_000) })
+    expect((await place(pickupBody(menu))).replayed).toBe(false)
   })
 
   it('does not count unpaid transfer orders as open kitchen orders', async () => {

@@ -4,6 +4,7 @@ import { getDb } from '../../server/db/client'
 import { deliveryZones, orderItems, orders, products, stores } from '../../server/db/schema'
 import { openStore, seedCartJson, seedMenu, type SeededMenu } from '../support/checkout-fixtures'
 import { createTenant } from '../support/fixtures'
+import { createOrderRow } from '../support/order-fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
 
 async function seed(testInfo: TestInfo) {
@@ -82,6 +83,28 @@ test('dine-in via QR: no form at all, open the cart and place', async ({ page },
   await expect(page.getByTestId('tracking-table')).toHaveText('Bàn 05')
   const [row] = await getDb().select().from(orders).where(eq(orders.storeId, store.id))
   expect(row).toMatchObject({ fulfillmentType: 'DINE_IN', tableId: menu.table.id, customerPhone: null })
+})
+
+test('dine-in: a table left with unclosed orders (paid just now, or forgotten last night) can still order; the cap still holds', async ({ page }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const seat = { fulfillmentType: 'DINE_IN' as const, tableId: menu.table.id, tableLabel: 'Bàn 05', customerName: null, customerPhone: null }
+  // Khách trước vừa được "Thu cả bàn", và tối qua có 3 đơn bị bỏ quên: không ai bấm "Hoàn tất" cho đơn nào cả.
+  for (let i = 0; i < 3; i++) await createOrderRow(store, { ...seat, status: 'READY', paymentStatus: 'PAID' })
+  for (let i = 0; i < 3; i++) await createOrderRow(store, { ...seat, status: 'READY', createdAt: new Date(Date.now() - 13 * 3_600_000) })
+
+  await openMenuWithCart(page, store.slug, menu, `?t=${menu.table.token}`)
+  await page.getByTestId('cart-bar').click()
+  await placeButton(page).click()
+  await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
+
+  // Hôm nay bàn đã có 3 đơn chưa xong: đơn thứ tư vẫn bị chặn, với lời nhắn rõ ràng.
+  for (let i = 0; i < 2; i++) await createOrderRow(store, { ...seat, status: 'READY' })
+  await openMenuWithCart(page, store.slug, menu, `?t=${menu.table.token}`)
+  await page.getByTestId('cart-bar').click()
+  await placeButton(page).click()
+  await expect(page.getByText('Chưa đặt thêm được')).toBeVisible()
+  await expect(page.getByText('Bàn này đang có 3 đơn chưa xong')).toBeVisible()
+  expect(await ordersOf(store.id)).toBe(9)
 })
 
 test('delivery: zone, address, fee in the total, address never shown back to the customer', async ({ page }, testInfo) => {

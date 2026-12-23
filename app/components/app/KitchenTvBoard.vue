@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BoardOrder } from '#shared/types/orders'
+import type { KitchenDisplayOrder } from '#shared/types/displays'
 import { formatVnClock } from '#shared/vn-date'
 import { aggregateItems, DONE_RECENT_MIN, splitDone } from '~/utils/kitchen'
 import { TV_PAGE_MS } from '~/utils/tv-pages'
@@ -8,9 +8,9 @@ import { TV_PAGE_MS } from '~/utils/tv-pages'
 // (/app/kitchen/tv) và TV mở bằng link riêng của quán (/tv/<mã>), mỗi trang tự lo nguồn dữ liệu.
 const props = defineProps<{
   storeName: string | null
-  waiting: BoardOrder[]
-  preparing: BoardOrder[]
-  done: BoardOrder[]
+  waiting: KitchenDisplayOrder[]
+  preparing: KitchenDisplayOrder[]
+  done: KitchenDisplayOrder[]
   loading: boolean
   loadError: boolean
   stale: boolean

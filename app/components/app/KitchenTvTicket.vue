@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { flagLabel } from '#shared/order-flags'
 import { shortOrderNumber } from '#shared/order-number'
-import type { BoardOrder } from '#shared/types/orders'
+import type { KitchenDisplayOrder } from '#shared/types/displays'
 import { waitLabel, waitLevel, type WaitLevel } from '~/utils/kitchen'
 import { orderPlaceLabel } from '~/utils/order-view'
 
-const props = defineProps<{ order: BoardOrder, now: number }>()
+const props = defineProps<{ order: KitchenDisplayOrder, now: number }>()
 
 // Phiếu cho TV, chỉ để xem từ xa (2–3 m): chữ theo bề ngang màn hình, cả dải đầu phiếu đổi màu theo thời gian chờ.
 const level = computed(() => waitLevel(props.order.createdAt, props.now))
@@ -16,12 +16,12 @@ const STRIP: Record<WaitLevel, string> = {
   warn: 'bg-amber-400 text-neutral-950',
   late: 'bg-red-600 text-white',
 }
-const lineDone = (item: BoardOrder['items'][number]) => item.cups.length > 0 && item.cups.every(cup => cup.done)
-const lineProgress = (item: BoardOrder['items'][number]) => item.cups.filter(cup => cup.done).length
+const lineDone = (item: KitchenDisplayOrder['items'][number]) => item.cups.length > 0 && item.cups.every(cup => cup.done)
+const lineProgress = (item: KitchenDisplayOrder['items'][number]) => item.cups.filter(cup => cup.done).length
 </script>
 
 <template>
-  <article :data-testid="`tv-ticket-${order.publicCode}`" :data-wait="level" class="overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-neutral-700">
+  <article :data-testid="`tv-ticket-${order.id}`" :data-wait="level" class="overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-neutral-700">
     <div class="flex items-center justify-between gap-3 px-[0.9vw] py-[0.35vw] text-[clamp(1rem,1.25vw,2rem)] font-bold" :class="STRIP[level]">
       <span class="flex items-center gap-2">
         <UIcon name="i-lucide-clock" class="size-[1.2em] shrink-0" aria-hidden="true" />

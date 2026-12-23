@@ -23,7 +23,7 @@ const late = computed(() => props.kind === 'ready' && readyWaitLevel(minutes.val
   >
     <span
       class="font-mono font-bold leading-none text-default"
-      :class="kind === 'ready' ? 'text-6xl @min-[720px]:text-7xl' : 'text-4xl @min-[720px]:text-5xl'"
+      :class="kind === 'ready' ? 'text-5xl @min-[400px]:text-6xl @min-[720px]:text-7xl' : 'text-4xl @min-[720px]:text-5xl'"
     >{{ number }}</span>
     <span v-if="kind === 'ready' && late" class="flex items-center gap-1 text-sm font-semibold text-amber-800 dark:text-amber-200">
       <UIcon name="i-lucide-clock-alert" class="size-4" aria-hidden="true" />

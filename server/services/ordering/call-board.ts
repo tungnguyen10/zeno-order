@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
-import type { CallBoardResponse, CallItem } from '#shared/types/orders'
+import { and, asc, eq, gte, inArray, or, sql } from 'drizzle-orm'
 import { toVnDate } from '#shared/vn-date'
+import type { CallBoardResponse, CallItem } from '#shared/types/orders'
 import type { StoreContext } from '../../auth/guards'
 import type { Db, DbOrTx } from '../../db/client'
 import { orderEvents, orders } from '../../db/schema'
@@ -10,7 +10,13 @@ import { RATE_POLICIES } from '../../utils/rate-limit-policies'
 import { consumeRateLimit } from './rate-limit'
 
 /**
- * Màn gọi số: đơn MANG ĐI của hôm nay (giờ VN) đang làm hoặc đã xong. Đơn tại bàn không gọi ở quầy (nhân viên mang ra
+ * Đơn hôm trước còn lên màn gọi số bao lâu sau lúc đặt: đơn đặt 23:58 xong lúc 00:03 vẫn phải được gọi. Ngắn hơn hẳn một
+ * ngày, để số của đơn hôm qua bị bỏ quên (số đếm lại từ 0001 lúc nửa đêm) không trùng với số cùng giá trị của hôm nay.
+ */
+const CALL_CARRYOVER_MS = 4 * 3_600_000
+
+/**
+ * Màn gọi số: đơn MANG ĐI của hôm nay (giờ VN), cộng đơn đặt trong 4 giờ qua (đơn đặt trước nửa đêm), đang làm hoặc đã xong. Đơn tại bàn không gọi ở quầy (nhân viên mang ra
  * bàn), đơn giao hàng không chờ ở quán. Chỉ trả số và thời điểm, không có dữ liệu khách.
  */
 export async function getCallBoard(db: DbOrTx, ctx: StoreContext, now = new Date()): Promise<CallBoardResponse> {
@@ -26,11 +32,12 @@ export async function getCallBoard(db: DbOrTx, ctx: StoreContext, now = new Date
     .where(and(
       eq(orders.orgId, ctx.orgId),
       eq(orders.storeId, ctx.storeId),
-      eq(orders.orderDate, toVnDate(now)),
+      or(eq(orders.orderDate, toVnDate(now)), gte(orders.createdAt, new Date(now.getTime() - CALL_CARRYOVER_MS))),
       eq(orders.fulfillmentType, 'PICKUP'),
       inArray(orders.status, ['PREPARING', 'READY']),
     ))
-    .orderBy(asc(orders.dailyNumber))
+    // Theo giờ đặt, không theo số: qua nửa đêm số đếm lại từ 0001 nhưng đơn hôm trước vẫn đứng trước.
+    .orderBy(asc(orders.createdAt), asc(orders.id))
 
   const item = (row: typeof rows[number]): CallItem => ({
     id: row.id,

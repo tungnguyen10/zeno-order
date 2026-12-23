@@ -4,6 +4,7 @@ import type { StoreContext } from '../../server/auth/guards'
 import { closeDb, getDb } from '../../server/db/client'
 import { displayLinks, orderEvents, stores } from '../../server/db/schema'
 import { listBoard } from '../../server/services/ordering/board'
+import { ACTIVE_ORDER_MAX_AGE_MS } from '../../server/services/ordering/constants'
 import { createDisplayLink, getDisplayInfo, getDisplayLive, listDisplayLinks, revokeDisplayLink } from '../../server/services/displays/displays'
 import { DISPLAY_LINK_LIMIT } from '../../shared/schemas/displays'
 import { AppError } from '../../server/utils/errors'
@@ -90,6 +91,36 @@ describe('TV links', () => {
     for (const order of [...live.waiting, ...live.preparing, ...live.done]) expect(order.flags).toBeUndefined()
   })
 
+  it('the kitchen TV gets only the fields it shows: no money, payment, delivery place or lookup code', async () => {
+    const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'KITCHEN' }, BASE)
+    const order = await createOrderRow(tenant.store, {
+      status: 'PREPARING', fulfillmentType: 'DELIVERY', deliveryZoneName: 'Khu Bí Mật', deliveryWardName: 'Phường Bí Mật', notes: 'Ít đá', totalVnd: 123_456,
+    })
+    await createOrderItem({ orgId: order.orgId, storeId: order.storeId, id: order.id }, { qty: 1, nameSnapshot: 'Bạc xỉu', note: 'Thêm sữa', unitPriceVnd: 29_000 })
+
+    const live = await getDisplayLive(getDb(), tokenOf(link.url))
+    if (live.kind !== 'KITCHEN') throw new Error('expected kitchen')
+    const shown = live.preparing[0]!
+    expect(Object.keys(shown).sort()).toEqual(['createdAt', 'cupsDone', 'cupsTotal', 'dailyNumber', 'fulfillmentType', 'id', 'items', 'notes', 'status', 'tableName'])
+    expect(Object.keys(shown.items[0]!).sort()).toEqual(['cups', 'id', 'name', 'note', 'options', 'qty'])
+    expect(shown).toMatchObject({ notes: 'Ít đá', items: [{ name: 'Bạc xỉu', note: 'Thêm sữa', qty: 1 }] })
+    const text = JSON.stringify(live)
+    for (const secret of ['Bí Mật', '123456', '29000', order.publicCode, order.orderNumber, 'PAY_ON_RECEIPT', 'UNPAID']) expect(text).not.toContain(secret)
+  })
+
+  it('the kitchen TV still shows a new order when more than a lane of forgotten orders piles up, oldest first on screen', async () => {
+    const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'KITCHEN' }, BASE)
+    const forgotten: string[] = []
+    for (let i = 0; i < 61; i++) forgotten.push((await createOrderRow(tenant.store, { status: 'PREPARING', createdAt: new Date(Date.now() - (3 * 24 * 60 - i) * 60_000) })).id)
+    const fresh = await createOrderRow(tenant.store, { status: 'NEW' })
+
+    const live = await getDisplayLive(getDb(), tokenOf(link.url))
+    if (live.kind !== 'KITCHEN') throw new Error('expected kitchen')
+    expect(live.waiting.map(o => o.id)).toEqual([fresh.id])
+    expect(live.preparing).toHaveLength(59)
+    expect(live.preparing.map(o => o.id)).toEqual(forgotten.slice(2))
+  })
+
   it('the menu TV gets dine-in orders by table: ready first, no items, no names', async () => {
     const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'MENU' }, BASE)
     const { table: t2 } = await createTable(tenant.store, '02', { displayName: 'Bàn 02' })
@@ -112,6 +143,36 @@ describe('TV links', () => {
     expect(live.tables[1]).toMatchObject({ cupsDone: 0, cupsTotal: 3 })
     expect(live.isAcceptingOrders).toBe(tenant.store.isAcceptingOrders)
     expect(JSON.stringify(live)).not.toMatch(/Lan|Trà vải|0912/)
+  })
+
+  it('the menu TV shows a ready order for 15 minutes, so tables served long ago (never closed) do not take every slot', async () => {
+    const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'MENU' }, BASE)
+    const { table } = await createTable(tenant.store, '08', { displayName: 'Bàn 08' })
+    const seat = { fulfillmentType: 'DINE_IN' as const, tableId: table.id, tableLabel: 'Bàn 08' }
+    const served = async (minutesAgo: number) => {
+      const row = await createOrderRow(tenant.store, { ...seat, status: 'READY', createdAt: new Date(Date.now() - (minutesAgo + 10) * 60_000) })
+      await getDb().insert(orderEvents).values({ orgId: tenant.org.id, storeId: tenant.store.id, orderId: row.id, eventType: 'STATUS_CHANGED', fromState: 'PREPARING', toState: 'READY', createdAt: new Date(Date.now() - minutesAgo * 60_000) })
+      return row
+    }
+    for (let i = 0; i < 12; i++) await served(60 + i)
+    const justNow = await served(3)
+    const cooking = await createOrderRow(tenant.store, { ...seat, status: 'PREPARING', createdAt: new Date(Date.now() - 2 * 3_600_000) })
+
+    const live = await getDisplayLive(getDb(), tokenOf(link.url))
+    if (live.kind !== 'MENU') throw new Error('expected menu')
+    expect(live.tables.map(o => o.id)).toEqual([justNow.id, cooking.id])
+  })
+
+  it('the menu TV drops dine-in orders forgotten for more than 12 hours, so they do not take every slot', async () => {
+    const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'MENU' }, BASE)
+    const { table } = await createTable(tenant.store, '07', { displayName: 'Bàn 07' })
+    const stale = new Date(Date.now() - ACTIVE_ORDER_MAX_AGE_MS - 60_000)
+    for (let i = 0; i < 12; i++) await createOrderRow(tenant.store, { fulfillmentType: 'DINE_IN', tableId: table.id, tableLabel: 'Bàn 07', status: 'READY', createdAt: stale })
+    const fresh = await createOrderRow(tenant.store, { fulfillmentType: 'DINE_IN', tableId: table.id, tableLabel: 'Bàn 07', status: 'NEW' })
+
+    const live = await getDisplayLive(getDb(), tokenOf(link.url))
+    if (live.kind !== 'MENU') throw new Error('expected menu')
+    expect(live.tables.map(o => o.id)).toEqual([fresh.id])
   })
 })
 
