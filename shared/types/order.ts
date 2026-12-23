@@ -1,4 +1,5 @@
 import type { FulfillmentType, OrderStatus, PaymentMethod, PaymentStatus } from '../enums'
+import type { TableRequestKind } from '../table-requests'
 
 export interface OrderItemOptionSnapshot {
   groupId: string
@@ -39,6 +40,10 @@ export interface PaymentQr {
 
 export interface CreateOrderResponse {
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN`, duy nhất theo cửa hàng: khóa tra cứu lịch sử. */
+  orderNumber: string
+  /** Số thứ tự trong ngày; số gọi hiển thị là `shortOrderNumber(dailyNumber)`, ví dụ `0042`. */
+  dailyNumber: number
   guestToken: string
   status: OrderStatus
   paymentStatus: PaymentStatus
@@ -57,6 +62,10 @@ export interface PublicOrderItem {
 
 export interface PublicOrderView {
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN`, duy nhất theo cửa hàng: khóa tra cứu lịch sử. */
+  orderNumber: string
+  /** Số thứ tự trong ngày; số gọi hiển thị là `shortOrderNumber(dailyNumber)`, ví dụ `0042`. */
+  dailyNumber: number
   status: OrderStatus
   paymentStatus: PaymentStatus
   paymentMethod: PaymentMethod
@@ -75,6 +84,21 @@ export interface PublicOrderView {
   qr: PaymentQr | null
   /** Bếp chưa làm và chưa ghi nhận tiền: hiện nút "Sửa đơn" / "Hủy đơn". */
   canGuestCancel: boolean
+  /**
+   * Lúc đơn vào từng trạng thái (lần đầu), cũ trước mới sau, để vẽ timeline cho khách.
+   * Chỉ trạng thái và giờ: không có người bấm, lý do hủy hay ghi chú của quán.
+   */
+  timeline: PublicOrderStep[]
+  /** Số ly đã xong / tổng số ly, để hiện "Đã xong 2/3 ly" khi quán đang làm. */
+  cupsDone: number
+  cupsTotal: number
+  /** Đơn tại bàn: khách đã gọi nhân viên / xin thanh toán và chưa ai xử lý. Tùy chọn để phản hồi cũ vẫn đọc được. */
+  openRequests?: TableRequestKind[]
+}
+
+export interface PublicOrderStep {
+  status: OrderStatus
+  at: string
 }
 
 /** Một dòng đơn cũ dựng lại để nạp vào giỏ (cùng dạng với mục đơn gần đây ở client). */

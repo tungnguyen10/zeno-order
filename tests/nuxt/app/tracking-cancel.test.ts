@@ -34,9 +34,9 @@ registerEndpoint('/api/public/orders/test-token/cancel', {
 const global = { stubs: { ZSheet: { props: ['open', 'title', 'description'], template: '<div v-if="open" role="dialog" :aria-label="title"><p>{{ description }}</p><slot /><slot name="footer" /></div>' } } }
 
 const view = (over: Partial<PublicOrderView> = {}): PublicOrderView => ({
-  publicCode: 'ABC123', status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 1',
+  publicCode: 'ABC123', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'DINE_IN', tableLabel: 'Bàn 1',
   deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000,
-  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: true, ...over,
+  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: true, timeline: [], cupsDone: 0, cupsTotal: 1, ...over,
 })
 const recent = { token: 'test-token', publicCode: 'ABC123', storeSlug: 'coffee', storeName: 'Coffee', totalVnd: 20000, createdAt: new Date().toISOString(), items: [], tableToken: 'tbl_A-1' }
 const reorder: GuestCancelResponse = {
@@ -70,7 +70,7 @@ describe('guest edit / cancel on the tracking page', () => {
     await open(view())
     expect(screen.queryByRole('dialog')).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'Hủy đơn' }))
-    expect(screen.getByRole('dialog', { name: 'Hủy đơn #ABC123?' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Hủy đơn 0042?' })).toBeTruthy()
     expect(screen.getByText('Bếp chưa làm món của đơn này.')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Giữ đơn' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -83,8 +83,8 @@ describe('guest edit / cancel on the tracking page', () => {
     expect(screen.getByText(/Nếu bạn đã chuyển khoản, đừng hủy/)).toBeTruthy()
     const loadsBefore = mocks.loads
     await fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hủy' }))
-    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ color: 'success', title: 'Đã hủy đơn #ABC123' })))
-    expect(mocks.cancelBodies).toEqual([{ expectedStatus: 'AWAITING_PAYMENT' }])
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ color: 'success', title: 'Đã hủy đơn 0042' })))
+    expect(mocks.cancelBodies).toEqual([{ expectedStatus: 'AWAITING_PAYMENT', intent: 'CANCEL' }])
     expect(mocks.loads).toBeGreaterThan(loadsBefore)
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -94,10 +94,10 @@ describe('guest edit / cancel on the tracking page', () => {
     localStorage.setItem('zeno:orders', JSON.stringify([recent]))
     await open(view())
     await fireEvent.click(screen.getByRole('button', { name: 'Sửa đơn' }))
-    expect(screen.getByRole('dialog', { name: 'Sửa đơn #ABC123?' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Sửa đơn 0042?' })).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Hủy và sửa đơn' }))
     await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/s/coffee?t=tbl_A-1'))
-    expect(mocks.cancelBodies).toEqual([{ expectedStatus: 'NEW' }])
+    expect(mocks.cancelBodies).toEqual([{ expectedStatus: 'NEW', intent: 'EDIT' }])
     expect(takePendingReorder(sessionStorage, 'coffee')).toEqual(reorder.reorder)
   })
 
@@ -121,9 +121,9 @@ describe('guest edit / cancel on the tracking page', () => {
     expect(mocks.loads).toBeGreaterThan(loadsBefore)
   })
 
-  it('"Đặt thêm món" keeps the table for a dine-in guest', async () => {
+  it('"Gọi thêm món" keeps the table for a dine-in guest', async () => {
     localStorage.setItem('zeno:orders', JSON.stringify([recent]))
     await open(view({ canGuestCancel: false }))
-    expect(screen.getByRole('link', { name: /Đặt thêm món/ }).getAttribute('href')).toBe('/s/coffee?t=tbl_A-1')
+    expect(screen.getByRole('link', { name: /Gọi thêm món/ }).getAttribute('href')).toBe('/s/coffee?t=tbl_A-1')
   })
 })

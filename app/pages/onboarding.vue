@@ -14,7 +14,7 @@ const api = useApi()
 const toast = useToast()
 const form = useTemplateRef<Form<OnboardingInput>>('form')
 
-const state = reactive<Partial<OnboardingInput>>({ orgName: '', storeName: '', storeSlug: '' })
+const state = reactive<Partial<OnboardingInput>>({ orgName: '', storeName: '', storeSlug: '', storeCode: '' })
 const slugTouched = ref(false)
 const loading = ref(false)
 
@@ -23,6 +23,7 @@ watch(() => state.storeName, (name) => {
 })
 
 const previewUrl = computed(() => `${config.public.appBaseUrl}/s/${state.storeSlug || '...'}`)
+const orderNumberPreview = computed(() => orderNumberExample(state.storeCode))
 
 async function onSubmit(event: FormSubmitEvent<OnboardingInput>) {
   loading.value = true
@@ -35,6 +36,9 @@ async function onSubmit(event: FormSubmitEvent<OnboardingInput>) {
     const apiError = extractApiError(err)
     if (apiError.code === 'SLUG_TAKEN') {
       form.value?.setErrors([{ name: 'storeSlug', message: apiError.message }])
+    }
+    else if (apiError.code === 'VALIDATION_FAILED' && Array.isArray(apiError.details) && apiError.details.length > 0) {
+      form.value?.setErrors((apiError.details as { path: string, message: string }[]).map(d => ({ name: d.path, message: d.message })))
     }
     else if (apiError.code === 'ORG_EXISTS') {
       await load(true)
@@ -71,6 +75,21 @@ async function onSubmit(event: FormSubmitEvent<OnboardingInput>) {
         </legend>
         <ZFormField label="Tên cửa hàng" name="storeName">
           <ZInput v-model="state.storeName" size="lg" />
+        </ZFormField>
+        <ZFormField label="Mã cửa hàng" name="storeCode" required>
+          <ZInput
+            v-model="state.storeCode"
+            size="lg"
+            placeholder="VD: Q7, HN01"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+            data-testid="store-code-input"
+          />
+          <template #help>
+            <span data-testid="store-code-help">In trên số đơn, ví dụ <span class="whitespace-nowrap font-mono">{{ orderNumberPreview }}</span>. Không đổi được sau khi có đơn mang mã này.</span>
+          </template>
         </ZFormField>
         <ZFormField label="Đường dẫn cửa hàng" name="storeSlug">
           <ZInput

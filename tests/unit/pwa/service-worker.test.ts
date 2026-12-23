@@ -130,14 +130,15 @@ describe('notificationclick', () => {
 describe('web app manifest shortcuts', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../../public/site.webmanifest', import.meta.url), 'utf8'))
 
-  it('adds the kitchen and orders shortcuts, inside the app scope, with an icon', () => {
-    expect(manifest.shortcuts.map((s: { url: string }) => s.url)).toEqual(['/app/kitchen', '/app/orders'])
+  it('adds the kitchen, orders and call screen shortcuts, inside the app scope, with an icon', () => {
+    expect(manifest.shortcuts.map((s: { url: string }) => s.url)).toEqual(['/app/kitchen', '/app/orders', '/app/call'])
     for (const shortcut of manifest.shortcuts) {
       expect(shortcut.name.length).toBeGreaterThan(0)
       expect(shortcut.icons[0].src).toBe('/icon-192.png')
     }
     expect(manifest.shortcuts[0].name).toBe('Màn hình bếp')
     expect(manifest.shortcuts[1].name).toBe('Đơn hàng')
+    expect(manifest.shortcuts[2].name).toBe('Màn hình gọi số')
   })
 
   it('only points at icons that exist', () => {

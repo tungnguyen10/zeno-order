@@ -16,9 +16,9 @@ let current: PublicOrderView
 registerEndpoint('/api/public/orders/ready-token', () => current)
 
 const view = (over: Partial<PublicOrderView> = {}): PublicOrderView => ({
-  publicCode: 'ABC123', status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'PICKUP', tableLabel: null,
+  publicCode: 'ABC123', orderNumber: '261214-0042', dailyNumber: 42, status: 'NEW', paymentStatus: 'UNPAID', paymentMethod: 'PAY_ON_RECEIPT', fulfillmentType: 'PICKUP', tableLabel: null,
   deliveryZoneName: null, deliveryWardName: null, customerName: null, phoneMasked: null, items: [], subtotalVnd: 20000, deliveryFeeVnd: 0, totalVnd: 20000,
-  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: false, ...over,
+  createdAt: '2026-11-01T00:00:00Z', store: { name: 'Coffee', slug: 'coffee' }, qr: null, canGuestCancel: false, timeline: [], cupsDone: 0, cupsTotal: 1, ...over,
 })
 
 const mounted: (() => void)[] = []
@@ -65,11 +65,11 @@ describe('guest "món đã xong" alert on the tracking page', () => {
     const banner = screen.getByTestId('ready-banner')
     expect(banner.textContent).toContain('Món của bạn đã xong!')
     expect(banner.textContent).toContain('Mời bạn ra quầy nhận món')
-    expect(banner.textContent).toContain('Đơn #ABC123')
+    expect(banner.textContent).toContain('Số của bạn: 0042')
     expect(vibrate).toHaveBeenCalledWith([200, 100, 200])
     expect(mocks.chime.play).toHaveBeenCalledWith('ready')
     expect(mocks.chime.play).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => expect(title()).toBe('🔔 Món đã xong'))
+    await vi.waitFor(() => expect(title()).toBe('🔔 0042 đã xong'))
   })
 
   it('does not ring again on later polls while it stays READY', async () => {

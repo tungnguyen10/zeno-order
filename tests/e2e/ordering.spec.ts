@@ -54,7 +54,7 @@ test('pickup: fill name and phone, place the order, land on tracking, cart is em
 
   await placeButton(page).click()
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
-  await expect(page.getByTestId('order-public-code')).toBeVisible()
+  await expect(page.getByTestId('order-call-number')).toHaveText('0001')
   await expect(page.getByTestId('order-status')).toHaveText('Đã gửi quán')
   await expect(page.locator('meta[name=referrer]')).toHaveAttribute('content', 'no-referrer')
   const poll = await page.waitForRequest(request => request.url().includes('/api/public/orders/'))
@@ -66,7 +66,7 @@ test('pickup: fill name and phone, place the order, land on tracking, cart is em
 
   await page.goto(`/s/${store.slug}`)
   await expect(page.getByTestId('cart-bar')).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Đơn gần đây' })).toContainText(`#${row!.publicCode}`)
+  await expect(page.getByRole('navigation', { name: 'Đơn gần đây' })).toContainText(row!.orderNumber)
 })
 
 test('dine-in via QR: no form at all, open the cart and place', async ({ page }, testInfo) => {
@@ -74,12 +74,12 @@ test('dine-in via QR: no form at all, open the cart and place', async ({ page },
   await openMenuWithCart(page, store.slug, menu, `?t=${menu.table.token}`)
 
   await page.getByTestId('cart-bar').click()
-  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('table-strip')).toContainText('Bàn 05')
   await expect(page.getByLabel('Số điện thoại')).not.toBeVisible()
   await placeButton(page).click()
 
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
-  await expect(page.getByText('Bàn 05')).toBeVisible()
+  await expect(page.getByTestId('tracking-table')).toHaveText('Bàn 05')
   const [row] = await getDb().select().from(orders).where(eq(orders.storeId, store.id))
   expect(row).toMatchObject({ fulfillmentType: 'DINE_IN', tableId: menu.table.id, customerPhone: null })
 })
@@ -91,7 +91,7 @@ test('delivery: zone, address, fee in the total, address never shown back to the
   await page.getByTestId('cart-bar').click()
   await page.getByRole('radio', { name: 'Giao hàng' }).click()
   await fillPickup(page)
-  await page.getByRole('combobox', { name: 'Khu vực giao' }).click()
+  await page.getByRole('button', { name: 'Khu vực giao' }).click()
   await page.getByRole('option', { name: /Quận 1/ }).click()
   await page.getByLabel('Địa chỉ chi tiết').fill('12 Lê Lợi, Quận 1')
   await expect(page.getByTestId('checkout-total')).toHaveText('85.000đ')
@@ -113,11 +113,12 @@ test('adds from the real menu UI (option sheet + one-tap product), then checks o
 
   await page.getByRole('button', { name: 'Thêm Trà sữa trân châu' }).click()
   const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Thêm ghi chú cho món' }).click()
   await dialog.getByLabel('Ghi chú cho món').fill('Ít ngọt')
   await dialog.getByRole('button', { name: 'Thêm • 35.000đ' }).click()
   await expect(dialog).toBeHidden()
   await page.getByRole('button', { name: 'Thêm Bánh mì que' }).click()
-  await expect(page.getByTestId('cart-bar')).toContainText('Giỏ • 2 món')
+  await expect(page.getByTestId('cart-bar')).toContainText(/(Giỏ|Đặt món) • 2 món/)
 
   await page.getByTestId('cart-bar').click()
   await fillPickup(page)

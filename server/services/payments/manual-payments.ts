@@ -27,6 +27,7 @@ export async function listRefundDueOrders(db: Db, scope: StoreScope): Promise<Re
   const rows = await db.select({
     id: orders.id,
     publicCode: orders.publicCode,
+    orderNumber: orders.orderNumber,
     totalVnd: orders.totalVnd,
     createdAt: orders.createdAt,
   }).from(orders)
@@ -55,6 +56,7 @@ export async function listRefundDueOrders(db: Db, scope: StoreScope): Promise<Re
   return rows.map(row => ({
     id: row.id,
     publicCode: row.publicCode,
+    orderNumber: row.orderNumber,
     totalVnd: row.totalVnd,
     heldVnd: held.get(row.id) ?? 0,
     createdAt: row.createdAt.toISOString(),
@@ -88,6 +90,7 @@ export async function listOverdueOrders(db: Db, scope: StoreScope): Promise<Over
   const rows = await db.select({
     id: orders.id,
     publicCode: orders.publicCode,
+    orderNumber: orders.orderNumber,
     totalVnd: orders.totalVnd,
     paymentStatus: orders.paymentStatus,
     createdAt: orders.createdAt,
@@ -95,6 +98,7 @@ export async function listOverdueOrders(db: Db, scope: StoreScope): Promise<Over
   return rows.map(row => ({
     id: row.id,
     publicCode: row.publicCode,
+    orderNumber: row.orderNumber,
     totalVnd: row.totalVnd,
     paymentStatus: row.paymentStatus as OverdueOrder['paymentStatus'],
     createdAt: row.createdAt.toISOString(),

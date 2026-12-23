@@ -26,7 +26,7 @@ beforeAll(async () => {
 })
 afterAll(closeDb)
 describe('production response policy', () => {
-  it.each(['/login', '/signup', '/o/capability-canary', '/invite/invitation-canary', '/api/not-found', '/api/internal/status'])('enforces headers on %s, including failures', async (path) => {
+  it.each(['/login', '/signup', '/o/capability-canary', '/tv/tv-capability-canary', '/api/public/displays/tv-capability-canary', '/invite/invitation-canary', '/api/not-found', '/api/internal/status'])('enforces headers on %s, including failures', async (path) => {
     const result = await api('GET', path)
     expect(result.headers.get('x-content-type-options')).toBe('nosniff')
     expect(result.headers.get('x-frame-options')).toBe('DENY')
@@ -90,11 +90,13 @@ describe('shared café Wi-Fi', () => {
 it('keeps capabilities, query values and PII out of all server logs', async () => {
   await api('GET', `/o/${guestToken}?t=table-private-canary`)
   await api('GET', '/api/invitations/invitation-private-canary')
+  await api('GET', '/tv/tv-link-private-canary-0123456789abcdef0123')
+  await api('GET', '/api/public/displays/tv-link-private-canary-0123456789abcdef0123/live')
   await api('POST', '/api/webhooks/sepay/webhook-private-canary', { body: {} })
   await delay(50)
   const logs = readFileSync(context().logFile, 'utf8')
   expect(logs).toContain('http.request')
-  for (const value of [guestToken, canary.phone, canary.address, 'table-private-canary', 'invitation-private-canary', 'webhook-private-canary', context().opsSecret]) expect(logs.includes(value), 'sensitive canary in server logs').toBe(false)
+  for (const value of [guestToken, canary.phone, canary.address, 'table-private-canary', 'invitation-private-canary', 'tv-link-private-canary', 'webhook-private-canary', context().opsSecret]) expect(logs.includes(value), 'sensitive canary in server logs').toBe(false)
 })
 it('does not bundle server secrets into client assets', () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])

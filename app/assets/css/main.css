@@ -45,6 +45,14 @@
   --radius-sm: 6px;
   --radius-md: 12px;
   --radius-lg: 16px;
+
+  /* Đoạn đang chạy trên thanh tiến độ đơn của khách (`OrderTrackingHero`). */
+  --animate-track: zeno-track 1.6s ease-in-out infinite;
+
+  @keyframes zeno-track {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(200%); }
+  }
 }
 
 @theme inline {

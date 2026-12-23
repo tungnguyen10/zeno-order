@@ -80,7 +80,8 @@ describe('orders constraints', () => {
   it('rejects an org that does not own the store (composite FK)', async () => {
     const a = await createTenant('a')
     const b = await createTenant('b')
-    await expectPgError(insertRawOrder({ id: a.store.id, orgId: b.org.id }), '23503', 'orders_store_fk')
+    const number = { orderDate: '2026-12-14', dailyNumber: 1, orderNumber: '261214-0001' }
+    await expectPgError(insertRawOrder({ id: a.store.id, orgId: b.org.id }, number), '23503', 'orders_store_fk')
   })
 
   it('rejects a table or zone that belongs to another store', async () => {

@@ -61,6 +61,17 @@ export default defineNuxtConfig({
   routeRules: {
     '/api/webhooks/**': { headers: { 'cache-control': 'no-store' } },
     '/app/**': { ssr: false },
+    // Địa chỉ ngắn để gõ bằng remote trên trình duyệt TV.
+    '/tv': { redirect: '/app/kitchen/tv' },
+    // TV mở bằng link riêng: mã nằm trong đường dẫn, nên không gửi Referrer và không cho lập chỉ mục.
+    '/tv/**': {
+      ssr: false,
+      headers: {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+      },
+    },
     '/login': { ssr: false },
     '/signup': { ssr: false },
     '/onboarding': { ssr: false },

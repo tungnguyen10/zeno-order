@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addRecentOrder, parseRecentOrders, recentForStore, type RecentOrder } from '../../../app/utils/recent-orders'
+import { addRecentOrder, parseRecentOrders, recentForStore, recentOrderLabel, type RecentOrder } from '../../../app/utils/recent-orders'
 
 const HOUR = 3_600_000
 const NOW = Date.parse('2026-10-31T12:00:00Z')
@@ -77,5 +77,32 @@ describe('parseRecentOrders', () => {
   it('drops an entry whose table token is empty or absurdly long', () => {
     const raw = JSON.stringify([entry({ token: 'a', tableToken: '' }), entry({ token: 'b', tableToken: 'x'.repeat(129) }), entry({ token: 'c' })])
     expect(parseRecentOrders(raw).map(item => item.token)).toEqual(['c'])
+  })
+})
+
+describe('order number in recent orders', () => {
+  it('keeps the order number and still reads entries saved before it existed', () => {
+    const raw = JSON.stringify([entry({ token: 'new', orderNumber: '261214-0042' }), entry({ token: 'old' }), entry({ token: 'bad', orderNumber: 'x' })])
+    const list = parseRecentOrders(raw)
+    expect(list.map(item => [item.token, item.orderNumber])).toEqual([['new', '261214-0042'], ['old', undefined]])
+  })
+
+  it('keeps order numbers that carry a store code and drops malformed ones', () => {
+    const raw = JSON.stringify([
+      entry({ token: 'coded', orderNumber: 'Q7-261216-0042' }),
+      entry({ token: 'long', orderNumber: 'HN0001-261216-10000' }),
+      entry({ token: 'lower', orderNumber: 'q7-261216-0042' }),
+      entry({ token: 'digit-first', orderNumber: '7Q-261216-0042' }),
+    ])
+    expect(parseRecentOrders(raw).map(item => [item.token, item.orderNumber])).toEqual([
+      ['coded', 'Q7-261216-0042'],
+      ['long', 'HN0001-261216-10000'],
+    ])
+    expect(recentOrderLabel(entry({ orderNumber: 'Q7-261216-0042' }))).toBe('Q7-261216-0042')
+  })
+
+  it('labels with the order number, falling back to the old code', () => {
+    expect(recentOrderLabel(entry({ orderNumber: '261214-0042' }))).toBe('261214-0042')
+    expect(recentOrderLabel(entry())).toBe('#AB23CD')
   })
 })

@@ -287,7 +287,7 @@ describe('G6 — board reports guest cancellations', () => {
     await cancelOrder(getDb(), ctxOf(), { orderId: byStaff.id, expectedStatus: 'NEW', reason: 'Hết món' })
 
     const board = await listBoard(getDb(), ctxOf(), { tab: 'new' })
-    expect(board.guestCancels).toEqual([{ id: byGuest.order.id, publicCode: byGuest.order.publicCode, at: expect.any(String) }])
+    expect(board.guestCancels).toEqual([{ id: byGuest.order.id, publicCode: byGuest.order.publicCode, dailyNumber: byGuest.order.dailyNumber, at: expect.any(String) }])
   })
 
   it('never leaks another store\'s cancellations', async () => {

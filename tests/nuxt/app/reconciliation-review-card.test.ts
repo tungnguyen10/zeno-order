@@ -5,7 +5,7 @@ import type { ReviewItem } from '#shared/types/reconciliation'
 import AppReconciliationReviewCard from '~/components/app/ReconciliationReviewCard.vue'
 
 const order = (over: Record<string, unknown> = {}) => ({
-  id: 'order-1', storeId: 's1', publicCode: 'AB12CD', status: 'AWAITING_PAYMENT', paymentStatus: 'PENDING', totalVnd: 70_000, ...over,
+  id: 'order-1', storeId: 's1', publicCode: 'AB12CD', orderNumber: '261214-0042', status: 'AWAITING_PAYMENT', paymentStatus: 'PENDING', totalVnd: 70_000, ...over,
 })
 
 function item(over: Partial<ReviewItem> = {}): ReviewItem {
@@ -45,7 +45,7 @@ describe('AppReconciliationReviewCard', () => {
   it('assigns to the exact-amount order with a single tap', async () => {
     const { onAssign, done } = render({ item: item() })
     await done
-    await fireEvent.click(screen.getByRole('button', { name: 'Gán vào đơn #AB12CD' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Gán vào đơn 261214-0042' }))
     expect(onAssign).toHaveBeenCalledTimes(1)
     expect(onAssign).toHaveBeenCalledWith('order-1', false)
   })
@@ -53,7 +53,7 @@ describe('AppReconciliationReviewCard', () => {
   it('needs a second tap to accept an amount difference, and says how much', async () => {
     const { onAssign, done } = render({ item: item({ amountVnd: 60_000, reason: 'AMOUNT_UNDER', matchedOrder: order({ totalVnd: 70_000 }), suggestedOrders: [order({ totalVnd: 70_000 })] }) })
     await done
-    await fireEvent.click(screen.getByRole('button', { name: /Gán vào đơn #AB12CD/ }))
+    await fireEvent.click(screen.getByRole('button', { name: /Gán vào đơn 261214-0042/ }))
     expect(onAssign).not.toHaveBeenCalled()
     const confirm = screen.getByRole('button', { name: /Xác nhận nhận thiếu 10\.000đ/ })
     await fireEvent.click(confirm)

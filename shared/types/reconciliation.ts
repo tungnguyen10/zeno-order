@@ -4,6 +4,8 @@ export interface OrderBrief {
   id: string
   storeId: string
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN` (khóa tra cứu, hiển thị khi đối soát). */
+  orderNumber: string
   status: string
   paymentStatus: string
   totalVnd: number
@@ -28,6 +30,8 @@ export interface ReviewItem {
 export interface RefundDueOrder {
   id: string
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN` (khóa tra cứu, hiển thị khi đối soát). */
+  orderNumber: string
   totalVnd: number
   heldVnd: number
   createdAt: string
@@ -36,6 +40,8 @@ export interface RefundDueOrder {
 export interface OverdueOrder {
   id: string
   publicCode: string
+  /** Số đơn đầy đủ `YYMMDD-NNNN` (khóa tra cứu, hiển thị khi đối soát). */
+  orderNumber: string
   totalVnd: number
   paymentStatus: 'PENDING' | 'REVIEW_REQUIRED'
   createdAt: string

@@ -32,6 +32,12 @@ describe('describeEvent', () => {
     expect(describeEvent(event({ eventType: 'PAYMENT_RECORDED' }))).toBe('Đã thu tiền mặt')
     expect(describeEvent(event({ eventType: 'CREATED' }))).toBe('Khách đặt đơn')
   })
+
+  it('names the cup a kitchen tick was for', () => {
+    expect(describeEvent(event({ eventType: 'ITEM_DONE', metadata: { cupNo: 3, itemId: 'i1' } }))).toBe('Xong ly 3')
+    expect(describeEvent(event({ eventType: 'ITEM_UNDONE', metadata: { cupNo: 3, itemId: 'i1' } }))).toBe('Bỏ đánh dấu xong ly 3')
+    expect(describeEvent(event({ eventType: 'ITEM_DONE', metadata: null }))).toBe('Xong ly')
+  })
 })
 
 describe('formatDateTime', () => {

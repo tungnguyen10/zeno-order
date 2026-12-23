@@ -1,4 +1,4 @@
-import { createOrderRow } from '../support/order-fixtures'
+import { createOrderItem, createOrderRow } from '../support/order-fixtures'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { fetch, setup } from '@nuxt/test-utils/e2e'
@@ -208,6 +208,21 @@ describe('PATCH /api/stores/:storeId', () => {
     const res = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, {})
     expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
   })
+
+  it('E2 — lets the owner enter a store code, normalized, and rejects a bad or duplicate one on the code field', async () => {
+    const ok = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: ' q7 ' })
+    expect(ok).toMatchObject({ status: 200, body: { code: 'Q7', codeLocked: false } })
+
+    const bad = await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: 'Q-7' })
+    expect(bad).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [{ path: 'code' }] } })
+
+    const taken = await call('PATCH', `/api/stores/${ids.storeA2}`, tokens.ownerA, { code: 'Q7' })
+    expect(taken).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [{ path: 'code' }] } })
+
+    expect(await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.staffA1, { code: 'HN01' })).toMatchObject({ status: 403 })
+    // Trả lại như cũ để các test sau vẫn thấy số đơn không mã.
+    expect(await call('PATCH', `/api/stores/${ids.storeA1}`, tokens.ownerA, { code: null })).toMatchObject({ status: 200, body: { code: null } })
+  })
 })
 
 describe('listing endpoints', () => {
@@ -232,10 +247,12 @@ describe('POST /api/organizations', () => {
   it('creates once, then ORG_EXISTS', async () => {
     const user = { userId: `user_${randomUUID()}`, email: `new-${Date.now()}@example.com` }
     const token = await auth.sign({ sub: user.userId, email: user.email, name: 'Mới' })
-    const body = { orgName: 'Nhóm Mới', storeName: 'Quán Mới', storeSlug: `quan-moi-${Date.now().toString(36)}` }
+    const body = { orgName: 'Nhóm Mới', storeName: 'Quán Mới', storeSlug: `quan-moi-${Date.now().toString(36)}`, storeCode: ' t01 ' }
     const first = await call('POST', '/api/organizations', token, body)
     expect(first.status).toBe(201)
-    expect(first.body.store).toMatchObject({ slug: body.storeSlug, role: 'OWNER' })
+    expect(first.body.store).toMatchObject({ slug: body.storeSlug, code: 'T01', role: 'OWNER' })
+    const me = await call('GET', '/api/me', token)
+    expect(me.body.stores).toEqual([expect.objectContaining({ slug: body.storeSlug, code: 'T01' })])
     const second = await call('POST', '/api/organizations', token, { ...body, storeSlug: `${body.storeSlug}-2` })
     expect(second).toMatchObject({ status: 409, body: { code: 'ORG_EXISTS' } })
   })
@@ -243,15 +260,29 @@ describe('POST /api/organizations', () => {
   it('returns SLUG_TAKEN for an existing slug', async () => {
     const user = await createUser()
     const token = await auth.sign({ sub: user.userId, email: user.email })
-    const res = await call('POST', '/api/organizations', token, { orgName: 'X Group', storeName: 'X Store', storeSlug: ids.storeA1Slug })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'X Group', storeName: 'X Store', storeSlug: ids.storeA1Slug, storeCode: 'T01' })
     expect(res).toMatchObject({ status: 409, body: { code: 'SLUG_TAKEN', details: { field: 'storeSlug' } } })
   })
 
   it.each(['app', 'Bad Slug', 'ab'])('rejects slug %s with 400', async (storeSlug) => {
     const user = await createUser()
     const token = await auth.sign({ sub: user.userId, email: user.email })
-    const res = await call('POST', '/api/organizations', token, { orgName: 'Y Group', storeName: 'Y Store', storeSlug })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'Y Group', storeName: 'Y Store', storeSlug, storeCode: 'T01' })
     expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+
+  it.each<[string, string | undefined]>([
+    ['missing', undefined],
+    ['empty', '  '],
+    ['malformed', 'Q-7'],
+    ['digit first', '7Q'],
+  ])('rejects a %s store code with 400 on the code field and creates nothing', async (_label, storeCode) => {
+    const user = await createUser()
+    const token = await auth.sign({ sub: user.userId, email: user.email })
+    const res = await call('POST', '/api/organizations', token, { orgName: 'Z Group', storeName: 'Z Store', storeSlug: `quan-z-${Date.now().toString(36)}`, storeCode })
+    expect(res).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED', details: [expect.objectContaining({ path: 'storeCode' })] } })
+    const me = await call('GET', '/api/me', token)
+    expect(me.body.stores).toEqual([])
   })
 
   it('rejects malformed JSON with 400', async () => {
@@ -708,6 +739,87 @@ describe('GET /api/stores/:storeId/orders', () => {
   })
 })
 
+describe('GET /api/stores/:storeId/orders/search', () => {
+  const numberOf = async (orderId: string) =>
+    (await getDb().select({ n: orders.orderNumber }).from(orders).where(eq(orders.id, orderId)))[0]!.n
+  const searchUrl = (q: string, storeId = ids.storeA1) => `/api/stores/${storeId}/orders/search?q=${encodeURIComponent(q)}`
+
+  it('without token → 401', async () => {
+    expect(await call('GET', searchUrl('Lan'), null)).toMatchObject({ status: 401, body: { code: 'UNAUTHENTICATED' } })
+  })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const res = await call('GET', searchUrl(await numberOf(ops.orderA1)), tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) expect((res.body.orders as { id: string }[]).map(o => o.id)).toEqual([ops.orderA1])
+    else expect(res.body).toMatchObject({ code: errorCodes[status] })
+  })
+
+  it('only searches the store in the path, even when another store has the same order number', async () => {
+    const res = await call('GET', searchUrl(await numberOf(ops.orderB)), tokens.ownerA)
+    expect(res.status).toBe(200)
+    expect((res.body.orders as { id: string }[]).map(o => o.id)).not.toContain(ops.orderB)
+    expect(JSON.stringify(res.body)).not.toMatch(/guestToken|idempotencyKey/i)
+  })
+
+  it('is never cached', async () => {
+    const res = await fetch(searchUrl('Lan'), { headers: { authorization: `Bearer ${tokens.ownerA}` } })
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('rejects a query longer than 64 characters', async () => {
+    expect(await call('GET', searchUrl('a'.repeat(65)), tokens.ownerA)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+})
+
+describe('GET /api/stores/:storeId/call-board', () => {
+  it('without token → 401', async () => {
+    expect(await call('GET', `/api/stores/${ids.storeA1}/call-board`, null)).toMatchObject({ status: 401, body: { code: 'UNAUTHENTICATED' } })
+  })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const res = await call('GET', `/api/stores/${ids.storeA1}/call-board`, tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) {
+      expect(res.body).toMatchObject({ preparing: expect.any(Array), ready: expect.any(Array), serverTime: expect.any(String) })
+      expect(JSON.stringify(res.body)).not.toMatch(/customer|phone|address|guestToken/i)
+    }
+    else {
+      expect(res.body).toMatchObject({ code: errorCodes[status] })
+    }
+  })
+
+  it('only lists numbers of the store in the path', async () => {
+    const readyB = await createOrderRow({ id: ids.storeB, orgId: ops.orgB }, { status: 'READY', fulfillmentType: 'PICKUP' })
+    const res = await call('GET', `/api/stores/${ids.storeA1}/call-board`, tokens.ownerA)
+    expect(JSON.stringify(res.body)).not.toContain(readyB.id)
+  })
+})
+
+describe('POST /api/stores/:storeId/orders/:orderId/call', () => {
+  const readyPickup = () => freshOrder({ status: 'READY', fulfillmentType: 'PICKUP' })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const order = await readyPickup()
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${order.id}/call`, tokens[actor])
+    expect(res.status).toBe(status)
+    if (status === 200) expect(res.body).toMatchObject({ id: order.id, lastCalledAt: expect.any(String) })
+    else expect(res.body).toMatchObject({ code: errorCodes[status] })
+  })
+
+  it('another store\'s order via my store path is 404 and is not called', async () => {
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${ops.orderB}/call`, tokens.ownerA)
+    expect(res).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
+    const [row] = await getDb().select({ at: orders.lastCalledAt }).from(orders).where(eq(orders.id, ops.orderB))
+    expect(row!.at).toBeNull()
+  })
+
+  it('refuses an order that is not ready with 409', async () => {
+    const res = await call('POST', `/api/stores/${ids.storeA1}/orders/${ops.orderA1}/call`, tokens.ownerA)
+    expect(res).toMatchObject({ status: 409, body: { code: 'STATUS_CONFLICT' } })
+  })
+})
+
 describe('GET /api/stores/:storeId/orders/:orderId', () => {
   it.each(staffSees)('%s → %i', async (actor, status) => {
     const res = await call('GET', `/api/stores/${ids.storeA1}/orders/${ops.orderA1}`, tokens[actor])
@@ -779,6 +891,70 @@ describe('PATCH /api/stores/:storeId/orders/:orderId/status', () => {
 
   it('a non-uuid order id → 404', async () => {
     expect(await patch('ownerA', 'not-a-uuid', advance)).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
+  })
+})
+
+describe('PATCH /api/stores/:storeId/orders/:orderId/cups/:cupNo', () => {
+  const tick = (actor: Actor | null, orderId: string, cupNo: string | number, body: unknown = { done: true }, storeId = ids.storeA1) =>
+    call('PATCH', `/api/stores/${storeId}/orders/${orderId}/cups/${cupNo}`, actor ? tokens[actor] : null, body)
+  /** Đơn 2 ly mới: tick ly 1 chỉ đưa đơn sang PREPARING. */
+  async function twoCupOrder() {
+    const order = await freshOrder()
+    await createOrderItem({ id: order.id, orgId: ids.orgA, storeId: ids.storeA1 }, { qty: 2 })
+    return order
+  }
+
+  it('without token → 401', async () => {
+    const order = await twoCupOrder()
+    expect(await tick(null, order.id, 1)).toMatchObject({ status: 401, body: { code: 'UNAUTHENTICATED' } })
+  })
+
+  it.each(staffSees)('%s → %i', async (actor, status) => {
+    const order = await twoCupOrder()
+    const res = await tick(actor, order.id, 1)
+    expect(res.status).toBe(status)
+    if (status === 200) {
+      expect(res.body).toEqual({ id: order.id, status: 'PREPARING', paymentStatus: 'UNPAID', cupNo: 1, done: true, cupsDone: 1, cupsTotal: 2 })
+    }
+    else {
+      expect(res.body).toMatchObject({ code: errorCodes[status] })
+      expect((await orderStatusOf(order.id)).status).toBe('NEW')
+    }
+  })
+
+  it('the board shows the ticked cup', async () => {
+    const order = await twoCupOrder()
+    await tick('staffA1', order.id, 2)
+    const res = await call('GET', `/api/stores/${ids.storeA1}/orders/${order.id}`, tokens.ownerA)
+    expect(res.body.order).toMatchObject({ status: 'PREPARING', cupsDone: 1, cupsTotal: 2, items: [{ cups: [{ cupNo: 1, done: false }, { cupNo: 2, done: true }] }] })
+  })
+
+  it('another store\'s order through my store path → 404, identical to a random id', async () => {
+    const foreign = await tick('ownerA', ops.orderB, 1)
+    const random = await tick('ownerA', randomUUID(), 1)
+    expect(foreign).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
+    expect(foreign.body).toEqual(random.body)
+  })
+
+  it.each(['0', '3', 'abc', '1.5', '-1', '01', '99999'])('cup %s → 404', async (cupNo) => {
+    const order = await twoCupOrder()
+    expect(await tick('ownerA', order.id, cupNo)).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
+    expect((await orderStatusOf(order.id)).status).toBe('NEW')
+  })
+
+  it.each([[{}], [{ done: 'yes' }], [{ done: null }]])('invalid body %j → 400', async (body) => {
+    const order = await twoCupOrder()
+    expect(await tick('ownerA', order.id, 1, body)).toMatchObject({ status: 400, body: { code: 'VALIDATION_FAILED' } })
+  })
+
+  it('a READY order → 409 STATUS_CONFLICT', async () => {
+    const order = await freshOrder({ status: 'READY' })
+    await createOrderItem({ id: order.id, orgId: ids.orgA, storeId: ids.storeA1 }, { qty: 1 })
+    expect(await tick('staffA1', order.id, 1, { done: false })).toMatchObject({ status: 409, body: { code: 'STATUS_CONFLICT', details: { currentStatus: 'READY' } } })
+  })
+
+  it('a non-uuid order id → 404', async () => {
+    expect(await tick('ownerA', 'not-a-uuid', 1)).toMatchObject({ status: 404, body: { code: 'NOT_FOUND' } })
   })
 })
 

@@ -7,8 +7,8 @@ import { deliveryBody, openStore, pickupBody, seedCartJson, seedMenu, teaItem } 
 import { createTenant } from '../support/fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
 
-async function seed(testInfo: TestInfo) {
-  const tenant = await createTenant(`trk${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`)
+async function seed(testInfo: TestInfo, opts: { code?: string } = {}) {
+  const tenant = await createTenant(`trk${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`, opts)
   await openStore(tenant.store.id, { deliveryEnabled: true })
   return { store: tenant.store, menu: await seedMenu(tenant.store) }
 }
@@ -20,8 +20,10 @@ async function placeOrder(request: APIRequestContext, slug: string, body: unknow
     headers: { 'x-forwarded-for': `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}` },
   })
   expect(res.status()).toBe(201)
-  return (await res.json()) as { guestToken: string, publicCode: string }
+  return (await res.json()) as { guestToken: string, publicCode: string, orderNumber: string, dailyNumber: number }
 }
+
+const callNumber = (order: { dailyNumber: number }) => String(order.dailyNumber).padStart(4, '0')
 
 async function waitForHydration(page: Page) {
   await page.waitForFunction(() => Boolean((document.querySelector('#__nuxt') as (HTMLElement & { __vue_app__?: unknown }) | null)?.__vue_app__))
@@ -37,7 +39,8 @@ test('shows code, progress, masked contact and totals, and follows status change
 
   await page.goto(`/o/${created.guestToken}`)
   await waitForHydration(page)
-  await expect(page.getByTestId('order-public-code')).toHaveText(`#${created.publicCode}`)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
   await expect(page.getByTestId('order-status')).toHaveText('Đã gửi quán')
   await expect(page.getByText('Giao hàng · Quận 1')).toBeVisible()
   await expect(page.getByText('Trà sữa trân châu')).toBeVisible()
@@ -50,10 +53,33 @@ test('shows code, progress, masked contact and totals, and follows status change
 
   await getDb().update(orders).set({ status: 'PREPARING' }).where(eq(orders.publicCode, created.publicCode))
   await expect(page.getByTestId('order-status')).toHaveText('Quán đang làm món', { timeout: 12_000 })
+  await expect(page.locator('[aria-current="step"]')).toContainText('Đang làm món')
 
   await getDb().update(orders).set({ status: 'CANCELLED' }).where(eq(orders.publicCode, created.publicCode))
   await expect(page.getByText('Quán đã hủy đơn này')).toBeVisible({ timeout: 12_000 })
-  await expect(page.getByRole('list', { name: 'Tiến độ đơn hàng' })).toHaveCount(0)
+  const progress = page.getByRole('list', { name: 'Tiến độ đơn hàng' })
+  await expect(progress.getByRole('listitem').last()).toContainText('Đơn đã hủy')
+})
+
+test('a store with the longest code shows the full order number at 360px without horizontal scroll', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo, { code: 'HN0001' })
+  const created = await placeOrder(request, store.slug, deliveryBody(menu))
+  expect(created.orderNumber).toMatch(/^HN0001-\d{6}-\d{4}$/)
+
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
+  await expectNoHorizontalOverflow(page)
+})
+
+test('a store without a code still takes orders with the plain number', async ({ page, request }, testInfo) => {
+  const { store, menu } = await seed(testInfo)
+  const created = await placeOrder(request, store.slug, pickupBody(menu))
+  expect(created.orderNumber).toMatch(/^\d{6}-\d{4}$/)
+  await page.goto(`/o/${created.guestToken}`)
+  await waitForHydration(page)
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
 })
 
 test('renders customer text as text, and ships no-referrer + noindex headers (Review Focus #2, #3)', async ({ page, request }, testInfo) => {
@@ -96,7 +122,8 @@ test('an initial connection failure offers retry and recovers the order', async 
   await expect(page.getByText('Chưa tải được đơn hàng')).toBeVisible()
   await page.unroute(endpoint)
   await page.getByRole('button', { name: 'Thử lại' }).click()
-  await expect(page.getByTestId('order-public-code')).toHaveText(`#${created.publicCode}`)
+  await expect(page.getByTestId('order-call-number')).toHaveText(callNumber(created))
+  await expect(page.getByTestId('order-number')).toHaveText(created.orderNumber)
   await expect(page.getByText('Chưa tải được đơn hàng')).toHaveCount(0)
 })
 
@@ -121,8 +148,8 @@ test('tells the guest when the order is ready: banner, vibration and a new tab t
   await expect(banner).toBeVisible({ timeout: 12_000 })
   await expect(banner).toContainText('Món của bạn đã xong!')
   await expect(banner).toContainText('Mời bạn ra quầy nhận món')
-  await expect(banner).toContainText(`Đơn #${created.publicCode}`)
-  await expect(page).toHaveTitle(/🔔 Món đã xong/)
+  await expect(banner).toContainText(`Số của bạn: ${callNumber(created)}`)
+  await expect(page).toHaveTitle(new RegExp(`🔔 ${callNumber(created)} đã xong`))
   expect(await vibrations()).toEqual([[200, 100, 200]])
   await expectNoHorizontalOverflow(page)
 
@@ -158,7 +185,7 @@ test('"Sửa đơn": cancels the order, then the menu reopens checkout with the 
   await waitForHydration(page)
   await expect(page.getByRole('button', { name: 'Sửa đơn' })).toBeVisible()
   await page.getByRole('button', { name: 'Sửa đơn' }).click()
-  await expect(page.getByRole('dialog')).toContainText(`Sửa đơn #${created.publicCode}?`)
+  await expect(page.getByRole('dialog')).toContainText(`Sửa đơn ${callNumber(created)}?`)
   await expectNoHorizontalOverflow(page)
   await page.getByRole('button', { name: 'Hủy và sửa đơn' }).click()
 
@@ -202,7 +229,7 @@ test('dine-in "Sửa đơn": the table is kept, the new order replaces the cance
   await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [`zeno:cart:${store.slug}`, seedCartJson(menu)])
   await page.reload()
   await page.getByTestId('cart-bar').click()
-  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('table-strip')).toContainText('Bàn 05')
   await page.getByRole('button', { name: /^Đặt món/ }).click()
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
   await waitForHydration(page)
@@ -214,10 +241,10 @@ test('dine-in "Sửa đơn": the table is kept, the new order replaces the cance
   await expect(page).toHaveURL(new RegExp(`/s/${store.slug}\\?t=`))
   const checkout = page.getByRole('dialog')
   await expect(checkout).toContainText('Trà sữa trân châu')
-  await expect(page.getByRole('radio', { name: 'Tại bàn · Bàn 05' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByTestId('table-strip')).toContainText('Bàn 05')
   await page.getByRole('button', { name: /^Đặt món/ }).click()
   await expect(page).toHaveURL(/\/o\/[\w-]{43}$/)
-  await expect(page.getByText('Bàn 05')).toBeVisible()
+  await expect(page.getByTestId('tracking-table')).toHaveText('Bàn 05')
 
   const rows = await getDb().select().from(orders).where(eq(orders.storeId, store.id)).orderBy(orders.createdAt)
   expect(rows.map(row => row.status)).toEqual(['CANCELLED', 'NEW'])

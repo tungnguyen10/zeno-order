@@ -12,20 +12,21 @@ export async function createUser(opts: { email?: string } = {}) {
   return { userId, email }
 }
 
-export async function createStore(orgId: string, label: string) {
+/** Mặc định chưa có mã cửa hàng (số đơn `YYMMDD-NNNN`); truyền `code` để test dạng `{MÃ}-YYMMDD-NNNN`. */
+export async function createStore(orgId: string, label: string, opts: { code?: string } = {}) {
   const [store] = await getDb().insert(stores)
-    .values({ orgId, name: `Store ${label}`, slug: `${label}-${shortId()}` })
+    .values({ orgId, name: `Store ${label}`, slug: `${label}-${shortId()}`, code: opts.code ?? null })
     .returning()
   return store!
 }
 
-export async function createTenant(label: string) {
+export async function createTenant(label: string, opts: { code?: string } = {}) {
   const owner = await createUser()
   const [org] = await getDb().insert(organizations)
     .values({ name: `Org ${label}`, slug: `org-${label}-${shortId()}` })
     .returning()
   await getDb().insert(organizationMembers).values({ orgId: org!.id, userId: owner.userId, role: 'OWNER' })
-  const store = await createStore(org!.id, label)
+  const store = await createStore(org!.id, label, opts)
   return { owner, org: org!, store }
 }
 

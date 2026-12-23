@@ -7,6 +7,12 @@ export function uniqueStamp(testInfo: TestInfo): string {
   return `${Date.now().toString(36)}${randomUUID().slice(0, 8)}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`
 }
 
+/**
+ * Mã cửa hàng cố định cho mọi cửa hàng e2e tạo qua onboarding: mỗi test tự tạo tổ chức riêng mà mã chỉ cần duy nhất
+ * trong một tổ chức, nên không cần sinh ngẫu nhiên. Số đơn của các cửa hàng này có dạng `T01-YYMMDD-NNNN`.
+ */
+export const E2E_STORE_CODE = 'T01'
+
 /** Real Neon Auth sign-up + onboarding; ends on /app/orders at a 360px viewport. */
 export async function signUpAndOnboard(page: Page, testInfo: TestInfo, storeName: string): Promise<{ slug: string, email: string }> {
   const stamp = uniqueStamp(testInfo)
@@ -24,6 +30,7 @@ export async function signUpAndOnboard(page: Page, testInfo: TestInfo, storeName
   await page.getByLabel('Tên doanh nghiệp').fill(`${storeName} Group`)
   await page.getByLabel('Tên cửa hàng').fill(storeName)
   await page.getByLabel('Đường dẫn cửa hàng').fill(slug)
+  await page.getByLabel('Mã cửa hàng').fill(E2E_STORE_CODE)
   await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
   await expect(page).toHaveURL(/\/app\/orders$/)
   await expect(page.getByTestId('active-store-name')).toHaveText(storeName)

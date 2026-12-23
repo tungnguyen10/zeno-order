@@ -6,14 +6,18 @@ import {
   FULFILLMENT_LABELS, PAYMENT_STATUS_LABELS, STATUS_LABELS,
   advanceTargets, canCancelOrder, canMarkCashPaid, transitionLabel,
 } from '#shared/order-flow'
+import { cupCode, shortOrderNumber } from '#shared/order-number'
 import type { OrderDetailResponse } from '#shared/types/orders'
+import { cupProgressLabel } from '~/utils/kitchen'
 
 const props = defineProps<{ storeId: string, orderId: string | null, role: 'OWNER' | 'STAFF' }>()
-const emit = defineEmits<{ close: [], changed: [] }>()
+const emit = defineEmits<{ close: [], changed: [], collectTable: [orderId: string] }>()
 
 const api = useApi()
 const toast = useToast()
 const printer = usePrinter()
+const labels = useCupLabelPrinting()
+const reprintOpen = ref(false)
 
 const detail = ref<OrderDetailResponse | null>(null)
 const loading = ref(false)
@@ -57,6 +61,7 @@ watch(() => [props.storeId, props.orderId], () => {
   acting.value = null
   detail.value = null
   showCancel.value = false
+  reprintOpen.value = false
   reason.value = ''
   if (props.orderId) void load()
 }, { immediate: true })
@@ -89,6 +94,10 @@ const targets = computed(() => (order.value ? advanceTargets(order.value) : []))
 const cancellable = computed(() => !!order.value && canCancelOrder(order.value, props.role))
 const needsOwnerToCancel = computed(() => !!order.value && !cancellable.value && canCancelOrder(order.value, 'OWNER'))
 const canPay = computed(() => !!order.value && canMarkCashPaid(order.value))
+// Đơn tại bàn còn nợ: thu luôn cả bàn (các đơn gọi thêm của cùng bàn) trong một lần.
+const canPayTable = computed(() => canPay.value && order.value?.fulfillmentType === 'DINE_IN' && !!order.value.tableName)
+// Ly chỉ có nghĩa khi đơn đã vào bếp: đơn chờ chuyển khoản hay đã hủy thì không liệt kê.
+const showCups = computed(() => !!order.value && order.value.status !== 'AWAITING_PAYMENT' && order.value.status !== 'CANCELLED')
 
 const advance = (status: OrderStatus) => run('advance', () =>
   api(`${base.value}/status`, { method: 'PATCH', body: { expectedStatus: order.value!.status, nextStatus: status } }))
@@ -110,7 +119,7 @@ async function printTicket() {
   <USlideover
     v-model:open="open"
     side="right"
-    :title="order ? `Đơn ${order.publicCode}` : 'Chi tiết đơn'"
+    :title="order ? `Đơn ${order.orderNumber}` : 'Chi tiết đơn'"
     description="Chi tiết, thao tác và lịch sử của đơn hàng"
     :ui="{ content: 'w-full max-w-md' }"
   >
@@ -129,16 +138,37 @@ async function printTicket() {
 
       <div v-else-if="order" class="flex flex-col gap-5" data-testid="order-detail">
         <ZAlert v-if="error" color="warning" title="Không cập nhật được đơn" :description="error" />
+        <div class="flex flex-col gap-1">
+          <p class="flex flex-wrap items-center gap-2">
+            <AppOrderNumber :value="order.orderNumber" class="min-w-0 text-xl font-semibold text-default" data-testid="detail-order-number" />
+            <AppCancelledBadge :by="order.cancelledBy" />
+          </p>
+          <p class="text-xs text-muted">
+            Số gọi {{ shortOrderNumber(order.dailyNumber) }} · mã tra cứu <span class="font-mono">{{ order.publicCode }}</span>
+          </p>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
           <ZBadge :status="order.status === 'CANCELLED' ? 'error' : 'info'">{{ STATUS_LABELS[order.status] }}</ZBadge>
           <ZBadge :status="paymentTone(order.paymentStatus)">{{ PAYMENT_STATUS_LABELS[order.paymentStatus] }}</ZBadge>
           <ZBadge v-if="order.latePayment" status="warning">Chuyển muộn</ZBadge>
+          <span v-if="order.status === 'PREPARING' && order.cupsTotal > 0" class="text-sm font-medium text-default" data-testid="detail-cups">{{ cupProgressLabel(order) }}</span>
           <span class="text-sm text-muted">{{ FULFILLMENT_LABELS[order.fulfillmentType] }}<template v-if="order.tableName"> · {{ order.tableName }}</template> · {{ formatDateTime(order.createdAt) }}</span>
         </div>
 
-        <ZButton variant="secondary" size="sm" icon="i-lucide-printer" class="self-start" @click="printTicket()">
-          In bếp
-        </ZButton>
+        <div class="flex flex-wrap gap-2">
+          <ZButton variant="secondary" size="sm" icon="i-lucide-printer" @click="printTicket()">
+            In bếp
+          </ZButton>
+          <!-- Tem có thể hỏng cả sau khi đơn đã xong; đơn chờ chuyển khoản hay đã hủy thì không in tem. -->
+          <template v-if="showCups">
+            <ZButton variant="secondary" size="sm" icon="i-lucide-sticker" @click="labels.printAll(order)">
+              In tem
+            </ZButton>
+            <ZButton variant="ghost" size="sm" icon="i-lucide-rotate-ccw" @click="reprintOpen = true">
+              In lại tem
+            </ZButton>
+          </template>
+        </div>
 
         <section v-if="order.customerName || order.customerPhone || order.address || order.notes || order.deliveryWardName || order.deliveryZoneName" class="flex flex-col gap-2">
           <p v-if="order.customerName" class="font-medium text-default">{{ order.customerName }}</p>
@@ -152,6 +182,8 @@ async function printTicket() {
           <p v-if="order.notes" class="rounded-md bg-(--zeno-surface-inset) px-3 py-2 text-sm text-default">Ghi chú: {{ order.notes }}</p>
         </section>
 
+        <AppCustomerCard v-if="detail?.customer" :customer="detail.customer" />
+
         <section aria-label="Món đã đặt">
           <ul class="flex flex-col gap-2">
             <li v-for="item in order.items" :key="item.id" class="flex items-start justify-between gap-3">
@@ -159,6 +191,19 @@ async function printTicket() {
                 <span class="font-semibold">{{ item.qty }}×</span> {{ item.name }}
                 <span v-if="item.options.length" class="block text-[13px] text-muted">{{ item.options.join(', ') }}</span>
                 <span v-if="item.note" class="block text-[13px] text-muted">Ghi chú: {{ item.note }}</span>
+                <ul v-if="showCups && item.cups.length" class="mt-1 flex flex-wrap gap-1.5" :aria-label="`Ly ${item.name}`">
+                  <li
+                    v-for="cup in item.cups"
+                    :key="cup.cupNo"
+                    class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs"
+                    :class="cup.done ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200' : 'bg-(--zeno-surface-inset) text-default'"
+                    :data-testid="`detail-cup-${cup.cupNo}`"
+                  >
+                    <UIcon :name="cup.done ? 'i-lucide-check' : 'i-lucide-circle-dashed'" class="size-3.5" aria-hidden="true" />
+                    {{ cupCode(order.dailyNumber, cup.cupNo) }}
+                    <span class="sr-only">{{ cup.done ? 'đã xong' : 'chưa xong' }}</span>
+                  </li>
+                </ul>
               </span>
               <span class="shrink-0 font-mono text-sm">{{ formatVnd(item.lineTotalVnd) }}</span>
             </li>
@@ -186,6 +231,9 @@ async function printTicket() {
           </ZButton>
           <ZButton v-if="canPay" variant="secondary" size="lg" block icon="i-lucide-banknote" :loading="acting === 'pay'" :disabled="acting !== null" @click="markPaid()">
             Đã thu tiền mặt
+          </ZButton>
+          <ZButton v-if="canPayTable" variant="ghost" size="lg" block icon="i-lucide-receipt" :disabled="acting !== null" data-testid="collect-table" @click="emit('collectTable', order.id)">
+            Thu tiền cả {{ order.tableName }}
           </ZButton>
           <ZAlert v-if="needsOwnerToCancel" color="info" title="Đơn đã thu tiền — chỉ chủ quán được hủy" />
           <ZButton v-if="cancellable && !showCancel" variant="ghost" size="lg" block icon="i-lucide-x" @click="showCancel = true">
@@ -220,4 +268,5 @@ async function printTicket() {
       </div>
     </template>
   </USlideover>
+  <AppCupReprintSheet v-model:open="reprintOpen" :order="order" />
 </template>

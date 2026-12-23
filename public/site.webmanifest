@@ -20,6 +20,13 @@
       "description": "Xem và xử lý các đơn đang chờ",
       "url": "/app/orders",
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Màn hình gọi số",
+      "short_name": "Gọi số",
+      "description": "Mở màn hình gọi số cho khách nhận món mang đi",
+      "url": "/app/call",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "icons": [

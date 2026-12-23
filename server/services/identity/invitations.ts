@@ -29,6 +29,7 @@ const invitationColumns = {
   expiresAt: storeInvitations.expiresAt,
   storeName: stores.name,
   storeSlug: stores.slug,
+  storeCode: stores.code,
   isAcceptingOrders: stores.isAcceptingOrders,
 }
 
@@ -107,6 +108,7 @@ export async function acceptInvitation(
         orgId: inv.orgId,
         name: inv.storeName,
         slug: inv.storeSlug,
+        code: inv.storeCode,
         role: access.role,
         isAcceptingOrders: inv.isAcceptingOrders,
       },

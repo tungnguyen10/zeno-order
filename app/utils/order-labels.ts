@@ -15,18 +15,6 @@ export function customerStatusLabel(status: OrderStatus, fulfillmentType: Fulfil
   }
 }
 
-export function customerStatusTone(status: OrderStatus): 'success' | 'warning' | 'error' | 'info' | 'neutral' {
-  switch (status) {
-    case 'AWAITING_PAYMENT': return 'warning'
-    case 'NEW': return 'info'
-    case 'PREPARING': return 'warning'
-    case 'READY': return 'success'
-    case 'DELIVERING': return 'info'
-    case 'COMPLETED': return 'success'
-    case 'CANCELLED': return 'error'
-  }
-}
-
 export function orderProgressSteps(fulfillmentType: FulfillmentType): OrderStatus[] {
   return fulfillmentType === 'DELIVERY'
     ? ['NEW', 'PREPARING', 'READY', 'DELIVERING', 'COMPLETED']

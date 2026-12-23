@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm'
-import type { Db } from '../../db/client'
+import type { DbOrTx } from '../../db/client'
 import { categories, productOptionGroups, productOptionValues, products, stores } from '../../db/schema'
 import { AppError } from '../../utils/errors'
 
-export async function seedCatalog(db: Db, storeId: string): Promise<{ created: boolean }> {
+/** Tạo menu mẫu một lần. Gọi được trong transaction của người gọi (`seedSampleOrders`): khi đó chạy như savepoint. */
+export async function seedCatalog(db: DbOrTx, storeId: string): Promise<{ created: boolean }> {
   return db.transaction(async (tx) => {
     const [store] = await tx.select().from(stores).where(eq(stores.id, storeId)).for('update').limit(1)
     if (!store) throw new AppError('NOT_FOUND', 'Không tìm thấy cửa hàng')

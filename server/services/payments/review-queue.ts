@@ -18,6 +18,7 @@ const briefColumns = {
   id: orders.id,
   storeId: orders.storeId,
   publicCode: orders.publicCode,
+  orderNumber: orders.orderNumber,
   status: orders.status,
   paymentStatus: orders.paymentStatus,
   totalVnd: orders.totalVnd,

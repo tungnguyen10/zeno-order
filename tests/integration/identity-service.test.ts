@@ -10,7 +10,8 @@ import { resetDb } from '../support/db'
 import { addStaff, createTenant } from '../support/fixtures'
 
 const newUser = (suffix: string) => ({ userId: `user_${suffix}_${Date.now()}`, email: `${suffix}@Example.com`, name: 'Chủ quán' })
-const input = (slug: string) => ({ orgName: 'Zeno Group', storeName: 'Quán Một', storeSlug: slug })
+// Mã cố định: mỗi test tự tạo tổ chức riêng, mà mã chỉ cần duy nhất trong một tổ chức.
+const input = (slug: string) => ({ orgName: 'Zeno Group', storeName: 'Quán Một', storeSlug: slug, storeCode: 'T01' })
 
 beforeEach(async () => {
   await resetDb()
@@ -38,13 +39,19 @@ describe('createOrganizationWithStore', () => {
   it('creates org, owner membership and store; getMe reflects it', async () => {
     const user = newUser('o1')
     const result = await createOrganizationWithStore(getDb(), user, input('quan-mot'))
-    expect(result.store).toMatchObject({ slug: 'quan-mot', name: 'Quán Một', role: 'OWNER', isAcceptingOrders: false })
+    expect(result.store).toMatchObject({ slug: 'quan-mot', name: 'Quán Một', code: 'T01', role: 'OWNER', isAcceptingOrders: false })
     expect(result.organization).toMatchObject({ name: 'Zeno Group', role: 'OWNER' })
 
     const me = await getMe(getDb(), user)
     expect(me.user).toEqual({ id: user.userId, email: 'o1@example.com', displayName: 'Chủ quán' })
     expect(me.organizations.map(o => o.id)).toEqual([result.organization.id])
-    expect(me.stores.map(s => s.id)).toEqual([result.store.id])
+    expect(me.stores.map(s => [s.id, s.code])).toEqual([[result.store.id, 'T01']])
+  })
+
+  it('lets two organizations onboard with the same store code', async () => {
+    const first = await createOrganizationWithStore(getDb(), newUser('c1'), input('ma-mot'))
+    const second = await createOrganizationWithStore(getDb(), newUser('c2'), input('ma-hai'))
+    expect([first.store.code, second.store.code]).toEqual(['T01', 'T01'])
   })
 
   it('returns SLUG_TAKEN when another org already uses the slug', async () => {
