@@ -13,7 +13,7 @@ afterEach(() => cleanup())
 beforeEach(() => api.mockReset())
 
 const store: StoreDetail = {
-  id: 's1', orgId: 'o1', name: 'Quán', slug: 'quan', role: 'OWNER', isAcceptingOrders: true,
+  id: 's1', orgId: 'o1', name: 'Quán', slug: 'quan', code: null, codeLocked: false, role: 'OWNER', isAcceptingOrders: true,
   dineInEnabled: true, pickupEnabled: true, deliveryEnabled: false, openingHours: null, pausedUntil: null,
 }
 

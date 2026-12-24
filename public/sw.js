@@ -1,5 +1,5 @@
 // ZENO service worker: Web Push for the order board + a conservative offline shell.
-const CACHE = 'zeno-v1'
+const CACHE = 'zeno-v2'
 const OFFLINE_URL = '/offline.html'
 const PRECACHE = [OFFLINE_URL, '/favicon.svg', '/icon-192.png', '/site.webmanifest']
 
@@ -70,15 +70,47 @@ self.addEventListener('push', (event) => {
   }))
 })
 
+const DEFAULT_URL = '/app/orders'
+const BOARD_PATHS = ['/app/kitchen', '/app/orders']
+const isBoardPath = path => BOARD_PATHS.some(board => path === board || path.startsWith(`${board}/`))
+
+// Push payloads come from our server, but a notification's url is still resolved against our own origin only.
+function resolveTarget(raw) {
+  try {
+    const url = new URL(raw || DEFAULT_URL, self.location.origin)
+    return url.origin === self.location.origin ? url : new URL(DEFAULT_URL, self.location.origin)
+  }
+  catch {
+    return new URL(DEFAULT_URL, self.location.origin)
+  }
+}
+
+// Reuse a tab the staff already has open instead of piling up windows:
+//  - same page: just focus it;
+//  - another board page (kitchen <-> orders): focus it and leave it where it is, so a new-order push never pulls the
+//    kitchen screen away to the orders list;
+//  - a different query/page (e.g. a transfer waiting for confirmation): navigate that tab to the exact url.
+function handleNotificationClick(rawUrl) {
+  const target = resolveTarget(rawUrl)
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+    const open = windows
+      .map(client => ({ client, url: new URL(client.url) }))
+      .filter(({ url }) => url.origin === target.origin && isBoardPath(url.pathname))
+    const best = open.find(({ url }) => url.pathname === target.pathname) || open[0]
+    if (!best) return self.clients.openWindow(target.href)
+
+    const { client, url } = best
+    const samePage = url.pathname === target.pathname && url.search === target.search
+    const otherBoardPage = url.pathname !== target.pathname && isBoardPath(target.pathname)
+    if (samePage || otherBoardPage || typeof client.navigate !== 'function') return client.focus()
+    return client.navigate(target.href).then(
+      navigated => (navigated || client).focus(),
+      () => client.focus(),
+    )
+  })
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const target = (event.notification.data && event.notification.data.url) || '/app/orders'
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      for (const client of windows) {
-        if (client.url.includes('/app/orders') && 'focus' in client) return client.focus()
-      }
-      return self.clients.openWindow(target)
-    }),
-  )
+  event.waitUntil(handleNotificationClick(event.notification.data && event.notification.data.url))
 })

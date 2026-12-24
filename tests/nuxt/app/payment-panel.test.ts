@@ -15,7 +15,7 @@ const qr = (over: Partial<PaymentQr> = {}): PaymentQr => ({
   expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
   ...over,
 })
-const props = (over: Record<string, unknown> = {}) => ({ qr: qr(), totalVnd: 70_000, publicCode: 'K7M2PQ', repaying: false, ...over })
+const props = (over: Record<string, unknown> = {}) => ({ qr: qr(), totalVnd: 70_000, orderLabel: '0042', repaying: false, ...over })
 
 afterEach(() => {
   vi.useRealTimers()
@@ -34,7 +34,7 @@ describe('PaymentPanel (QR still valid)', () => {
 
   it('shows order code, amount, bank details and a running countdown', async () => {
     await renderSuspended(PaymentPanel, { props: props() })
-    expect(screen.getByRole('heading', { name: /Chuyển khoản để hoàn tất đơn #K7M2PQ/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /Chuyển khoản để hoàn tất đơn 0042/ })).toBeTruthy()
     expect(screen.getAllByText('70.000đ').length).toBeGreaterThan(0)
     expect(screen.getByTestId('payment-account').textContent).toBe('9988776655')
     expect(screen.getByTestId('payment-content').textContent).toBe('ZOABCD1234')

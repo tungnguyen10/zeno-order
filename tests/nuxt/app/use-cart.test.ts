@@ -117,6 +117,17 @@ describe('useCart', () => {
     expect(again.cart.customer.value).toEqual({ name: 'Lan', phone: '0912345678', address: '12 Lê Lợi' })
     expect(again.cart.fulfillmentType.value).toBe('DELIVERY')
   })
+
+  it('keeps the customer after an order is placed, so "Sửa đơn" and the next order are pre-filled (2.3)', async () => {
+    const { cart } = await mountCart()
+    cart.updateForm({ fulfillmentType: 'PICKUP', customer: { name: 'Hùng', phone: '0912345678', address: '' } })
+    cart.clearAfterSuccess()
+    expect(cart.customer.value).toEqual({ name: 'Hùng', phone: '0912345678', address: '' })
+    clearNuxtState()
+    const again = await mountCart()
+    expect(again.cart.lines.value).toEqual([])
+    expect(again.cart.customer.value).toEqual({ name: 'Hùng', phone: '0912345678', address: '' })
+  })
 })
 
 

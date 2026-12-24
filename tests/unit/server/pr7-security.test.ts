@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QR_IMAGE_ORIGIN } from '../../../server/services/payments/payment-code'
 import { createEvent } from 'h3'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { clientIp } from '../../../server/utils/client-ip'
@@ -34,6 +35,12 @@ describe('access paths', () => {
   it('preserves method-independent route shapes without raw IDs', () => {
     expect(logPath('/api/stores/uuid/orders/uuid/status')).toBe('/api/stores/:id/orders/:id/status')
   })
+  it('hides TV link codes, even one that looks like a route word', () => {
+    expect(logPath('/tv/AbC_secret-link')).toBe('/tv/:credential')
+    expect(logPath('/tv/menu')).toBe('/tv/:credential')
+    expect(logPath('/api/public/displays/live/live')).toBe('/api/public/displays/:credential/live')
+    expect(logPath('/api/stores/uuid/displays/uuid/revoke')).toBe('/api/stores/:id/displays/:id/:id')
+  })
 })
 describe('security baseline', () => {
   it('allows configured auth, storage and VietQR while denying frames/eval', () => {
@@ -42,6 +49,9 @@ describe('security baseline', () => {
     expect(headers['Content-Security-Policy']).toContain('https://auth.example')
     expect(headers['Content-Security-Policy']).toContain('https://storage.example')
     expect(headers['Content-Security-Policy']).toContain('https://qr.sepay.vn')
+    // The QR <img> is served from QR_IMAGE_ORIGIN; the browser blocks it unless img-src lists that origin.
+    const imgSrc = headers['Content-Security-Policy']!.split('; ').find(part => part.startsWith('img-src'))!
+    expect(imgSrc.split(' ')).toContain(new URL(QR_IMAGE_ORIGIN).origin)
     expect(headers['Content-Security-Policy']).toContain("frame-ancestors 'none'")
     expect(headers['Content-Security-Policy']).not.toContain('unsafe-eval')
   })

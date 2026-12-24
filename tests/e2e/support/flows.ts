@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '../../../server/db/client'
 import { orderEvents, stores } from '../../../server/db/schema'
 import { createOrderItem, createOrderRow } from '../../support/order-fixtures'
+import { E2E_STORE_CODE } from './owner'
 
 export const PASSWORD = 'E2e-Password-123'
 
@@ -19,6 +20,7 @@ export async function signUpAndOnboard(page: Page, opts: { name: string, email: 
   await page.getByLabel('Tên doanh nghiệp').fill(`${opts.storeName} Group`)
   await page.getByLabel('Tên cửa hàng').fill(opts.storeName)
   await page.getByLabel('Đường dẫn cửa hàng').fill(opts.slug)
+  await page.getByLabel('Mã cửa hàng').fill(E2E_STORE_CODE)
   await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
   await expect(page).toHaveURL(/\/app\/orders$/)
 }

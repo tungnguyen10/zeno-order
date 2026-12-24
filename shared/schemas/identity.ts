@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { openingHoursSchema } from '../store-hours'
+import { storeCodeSchema } from '../store-code'
 
 export const RESERVED_SLUGS = [
   'admin', 'api', 'app', 'assets', 'auth', 'help', 'invite', 'login', 'logout', 'o', 'onboarding',
@@ -36,6 +37,8 @@ export const onboardingInputSchema = z.object({
   orgName: nameSchema,
   storeName: nameSchema,
   storeSlug: slugSchema,
+  /** Bắt buộc ở onboarding (Quyết định 12: không có mã mặc định, chủ quán tự nhập). */
+  storeCode: storeCodeSchema,
 })
 export type OnboardingInput = z.output<typeof onboardingInputSchema>
 
@@ -47,8 +50,15 @@ const pausedUntilSchema = z.union([
 
 export const updateStoreInputSchema = z.object({
   name: nameSchema.optional(),
+  /** null = xóa mã (chỉ được khi chưa có đơn mang mã đó). */
+  code: storeCodeSchema.nullable().optional(),
   isAcceptingOrders: z.boolean().optional(),
   openingHours: openingHoursSchema.nullable().optional(),
   pausedUntil: pausedUntilSchema.optional(),
 }).refine(value => Object.values(value).some(v => v !== undefined), 'Không có thay đổi nào')
 export type UpdateStoreInput = z.output<typeof updateStoreInputSchema>
+
+/** Nhân viên chỉ được tạm ngưng nhận đơn theo ba mức cố định (0 = mở lại); giờ mở cửa và cài đặt khác vẫn chỉ chủ quán. */
+export const STORE_PAUSE_MINUTES = [0, 30, 60] as const
+export const storePauseInputSchema = z.object({ minutes: z.union([z.literal(0), z.literal(30), z.literal(60)]) })
+export type StorePauseInput = z.output<typeof storePauseInputSchema>

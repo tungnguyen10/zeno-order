@@ -6,6 +6,7 @@ import { matchTransaction } from '../../server/services/payments/match-transacti
 import { recordBankTransaction } from '../../server/services/payments/record-bank-transaction'
 import { bankTxInput, bodyOf, createAwaitingOrder, createPaymentSetup, sepayPayload, signSepayBody, type PaymentSetup } from '../support/webhook-fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
+import { E2E_STORE_CODE } from './support/owner'
 
 const PASSWORD = 'E2e-Password-123'
 const db = () => getDb()
@@ -27,6 +28,7 @@ async function signUpAndOnboard(page: Page, testInfo: TestInfo) {
   await page.getByLabel('Tên doanh nghiệp').fill('Thanh Toán Group')
   await page.getByLabel('Tên cửa hàng').fill('Quán Chuyển Khoản')
   await page.getByLabel('Đường dẫn cửa hàng').fill(slug)
+  await page.getByLabel('Mã cửa hàng').fill(E2E_STORE_CODE)
   await page.getByRole('button', { name: 'Tạo cửa hàng' }).click()
   await expect(page).toHaveURL(/\/app\/orders$/)
   const [store] = await db().select().from(stores).where(eq(stores.slug, slug))
@@ -84,7 +86,7 @@ test('owner resolves unmatched money and a refund from the reconciliation screen
   await expect(page).toHaveURL(/\/app\/reconciliation$/)
   await expectNoHorizontalOverflow(page)
 
-  const assign = page.getByRole('button', { name: `Gán vào đơn #${awaiting.order.publicCode}` })
+  const assign = page.getByRole('button', { name: `Gán vào đơn ${awaiting.order.orderNumber}` })
   await expect(assign).toBeVisible()
   expect((await assign.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await assign.dblclick()

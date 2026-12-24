@@ -33,6 +33,7 @@ export function useRecentOrders() {
         // Not persisting is acceptable: the order page itself is reachable from the redirect.
       }
     },
+    find: (token: MaybeRefOrGetter<string>) => computed(() => (list.value ?? []).find(item => item.token === toValue(token)) ?? null),
     forStore: (slug: MaybeRefOrGetter<string>) => computed(() => recentForStore(list.value ?? [], toValue(slug), Date.now())),
   }
 }

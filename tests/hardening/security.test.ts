@@ -6,6 +6,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from '../../server/db/client'
 import { orders, rateLimits } from '../../server/db/schema'
+import { RATE_POLICIES } from '../../server/utils/rate-limit-policies'
 import { api, context, signer } from '../support/hardening'
 import { resetDb } from '../support/db'
 import { createTenant } from '../support/fixtures'
@@ -25,7 +26,7 @@ beforeAll(async () => {
 })
 afterAll(closeDb)
 describe('production response policy', () => {
-  it.each(['/login', '/signup', '/o/capability-canary', '/invite/invitation-canary', '/api/not-found', '/api/internal/status'])('enforces headers on %s, including failures', async (path) => {
+  it.each(['/login', '/signup', '/o/capability-canary', '/tv/tv-capability-canary', '/api/public/displays/tv-capability-canary', '/invite/invitation-canary', '/api/not-found', '/api/internal/status'])('enforces headers on %s, including failures', async (path) => {
     const result = await api('GET', path)
     expect(result.headers.get('x-content-type-options')).toBe('nosniff')
     expect(result.headers.get('x-frame-options')).toBe('DENY')
@@ -76,7 +77,7 @@ describe('shared café Wi-Fi', () => {
     const [original] = await getDb().select().from(orders).where(eq(orders.guestTokenHash, hash(guestToken)))
     const key = `checkout:${tenant.store.id}:${hash('127.0.0.1').slice(0, 16)}`
     const start = new Date(Math.floor(Date.now() / 600_000) * 600_000)
-    await getDb().insert(rateLimits).values({ key, windowStart: start, count: 10 }).onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: 10 } })
+    await getDb().insert(rateLimits).values({ key, windowStart: start, count: RATE_POLICIES.checkout.limit }).onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: RATE_POLICIES.checkout.limit } })
     const body = deliveryBody(menu, { customer: { name: 'Khách', ...canary } })
     for (const ip of ['8.8.8.8', '9.9.9.9']) expect((await api('POST', `/api/public/stores/${tenant.store.slug}/orders`, { body, headers: { 'x-forwarded-for': ip } })).status).toBe(429)
     const replay = await api('POST', `/api/public/stores/${tenant.store.slug}/orders`, { body: { ...body, idempotencyKey: original!.idempotencyKey } })
@@ -89,11 +90,13 @@ describe('shared café Wi-Fi', () => {
 it('keeps capabilities, query values and PII out of all server logs', async () => {
   await api('GET', `/o/${guestToken}?t=table-private-canary`)
   await api('GET', '/api/invitations/invitation-private-canary')
+  await api('GET', '/tv/tv-link-private-canary-0123456789abcdef0123')
+  await api('GET', '/api/public/displays/tv-link-private-canary-0123456789abcdef0123/live')
   await api('POST', '/api/webhooks/sepay/webhook-private-canary', { body: {} })
   await delay(50)
   const logs = readFileSync(context().logFile, 'utf8')
   expect(logs).toContain('http.request')
-  for (const value of [guestToken, canary.phone, canary.address, 'table-private-canary', 'invitation-private-canary', 'webhook-private-canary', context().opsSecret]) expect(logs.includes(value), 'sensitive canary in server logs').toBe(false)
+  for (const value of [guestToken, canary.phone, canary.address, 'table-private-canary', 'invitation-private-canary', 'tv-link-private-canary', 'webhook-private-canary', context().opsSecret]) expect(logs.includes(value), 'sensitive canary in server logs').toBe(false)
 })
 it('does not bundle server secrets into client assets', () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)])

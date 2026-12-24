@@ -37,6 +37,6 @@ describe('checkout payment selection', () => {
     expect(fetchOrder.mock.calls[0]?.[0].paymentMethod).toBe('BANK_QR')
     expect(await screen.findByText('Chuyển khoản đang tạm ngưng')).toBeTruthy()
     expect(view.emitted().refresh).toHaveLength(1)
-    expect(screen.getByRole('radio', { name: 'Trả tiền khi nhận món' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('radio', { name: 'Trả sau, khi dùng xong' }).getAttribute('aria-checked')).toBe('true')
   })
 })

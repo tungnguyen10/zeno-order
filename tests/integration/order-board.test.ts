@@ -7,6 +7,8 @@ import type { StoreContext } from '../../server/auth/guards'
 import { closeDb, getDb } from '../../server/db/client'
 import { insertOrderEvent } from '../../server/repositories/orders'
 import { decodeCursor, encodeCursor, getOrderDetail, listBoard } from '../../server/services/ordering/board'
+import { changeOrderStatus } from '../../server/services/ordering/change-status'
+import { ACTIVE_ORDER_MAX_AGE_MS } from '../../server/services/ordering/constants'
 import { resetDb } from '../support/db'
 import { addStaff, createTenant } from '../support/fixtures'
 import { createOrderItem, createOrderRow, createPaymentRow } from '../support/order-fixtures'
@@ -51,7 +53,7 @@ describe('listBoard tabs', () => {
     await createOrderRow(a.store, { status: 'AWAITING_PAYMENT', paymentMethod: 'BANK_QR', paymentStatus: 'PENDING' })
     const n1 = await createOrderRow(a.store, { status: 'NEW' })
     const n2 = await createOrderRow(a.store, { status: 'NEW' })
-    await createOrderRow(a.store, { status: 'PREPARING' })
+    const p1 = await createOrderRow(a.store, { status: 'PREPARING' })
     await createOrderRow(a.store, { status: 'READY' })
     await createOrderRow(a.store, { status: 'DELIVERING', fulfillmentType: 'DELIVERY' })
     await createOrderRow(a.store, { status: 'COMPLETED' })
@@ -59,7 +61,52 @@ describe('listBoard tabs', () => {
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'doing' })
     expect(board.counts).toEqual({ new: 2, doing: 1, ready: 2, awaiting_payment: 1, other: 0 })
     expect(board.newOrderIds.sort()).toEqual([n1.id, n2.id].sort())
+    // Whatever tab is open, the in-progress ids come along (auto-printing cup labels watches them).
+    expect(board.preparingOrderIds).toEqual([p1.id])
+    expect((await listBoard(getDb(), ctxOf(a), { tab: 'new' })).preparingOrderIds).toEqual([p1.id])
     expect(Date.parse(board.serverTime)).not.toBeNaN()
+  })
+
+  it('lists ready and out-for-delivery ids too, so labels still print for an order that skipped "Đang làm"', async () => {
+    const a = await createTenant('ready-ids')
+    const r1 = await createOrderRow(a.store, { status: 'READY', createdAt: new Date(Date.now() - 2 * 60_000) })
+    const d1 = await createOrderRow(a.store, { status: 'DELIVERING', fulfillmentType: 'DELIVERY', createdAt: new Date(Date.now() - 60_000) })
+    await createOrderRow(a.store, { status: 'COMPLETED' })
+    await createOrderRow(a.store, { status: 'PREPARING' })
+    const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
+    expect(board.readyOrderIds).toEqual([d1.id, r1.id])
+  })
+
+  it('puts an order that just became ready first, even when 100 newer orders sit ready and unclosed', async () => {
+    const a = await createTenant('ready-recent')
+    const older = await createOrderRow(a.store, { status: 'NEW', createdAt: new Date(Date.now() - 3 * 3_600_000) })
+    for (let i = 0; i < 100; i++) await createOrderRow(a.store, { status: 'READY', createdAt: new Date(Date.now() - (120 - i) * 60_000) })
+    await changeOrderStatus(getDb(), ctxOf(a), { orderId: older.id, expectedStatus: 'NEW', nextStatus: 'READY' })
+    const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
+    expect(board.readyOrderIds).toHaveLength(100)
+    expect(board.readyOrderIds[0]).toBe(older.id)
+  })
+
+  it('keeps id lists newest-first within 12 hours, so forgotten orders never crowd out a new one', async () => {
+    const a = await createTenant('stale-ids')
+    const stale = new Date(Date.now() - ACTIVE_ORDER_MAX_AGE_MS - 60_000)
+    const forgotten = await createOrderRow(a.store, { status: 'PREPARING', createdAt: stale })
+    await createOrderRow(a.store, { status: 'NEW', createdAt: stale })
+    await createOrderRow(a.store, { status: 'READY', createdAt: stale })
+    // 100 đơn đang làm trong 12 giờ qua, rồi một đơn mới hơn: đơn mới phải có mặt, đơn cũ nhất trong 12 giờ rơi ra.
+    const recent: string[] = []
+    for (let i = 0; i < 100; i++) recent.push((await createOrderRow(a.store, { status: 'PREPARING', createdAt: new Date(Date.now() - (200 - i) * 60_000) })).id)
+    const newest = await createOrderRow(a.store, { status: 'PREPARING' })
+
+    const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
+    expect(board.preparingOrderIds).toHaveLength(100)
+    expect(board.preparingOrderIds[0]).toBe(newest.id)
+    expect(board.preparingOrderIds).not.toContain(recent[0])
+    expect(board.preparingOrderIds).not.toContain(forgotten.id)
+    expect(board.newOrderIds).toEqual([])
+    expect(board.readyOrderIds).toEqual([])
+    // Bảng đơn vẫn hiện đơn bị bỏ quên để nhân viên dọn: cửa sổ 12 giờ chỉ áp cho danh sách id.
+    expect(board.counts.doing).toBe(102)
   })
 
   it('orders active tabs oldest-first and "other" newest-first', async () => {
@@ -76,10 +123,12 @@ describe('listBoard tabs', () => {
     const a = await createTenant('iso-a')
     const b = await createTenant('iso-b')
     await createOrderRow(b.store, { status: 'NEW' })
+    await createOrderRow(b.store, { status: 'PREPARING' })
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
     expect(board.orders).toEqual([])
     expect(board.counts.new).toBe(0)
     expect(board.newOrderIds).toEqual([])
+    expect(board.preparingOrderIds).toEqual([])
   })
 })
 

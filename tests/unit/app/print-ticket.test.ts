@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { buildCupLabels } from '#shared/cup-labels'
 import { buildKitchenTicket, type TicketOrder } from '#shared/kitchen-ticket'
-import { ticketHtml } from '../../../app/utils/print-ticket'
+import { cupLabelsHtml, ticketHtml } from '../../../app/utils/print-ticket'
 
 const order = (over: Partial<TicketOrder> = {}): TicketOrder => ({
   publicCode: 'A1B2C3',
@@ -40,5 +41,37 @@ describe('ticketHtml', () => {
   it('omits the meta block when there is no customer info', () => {
     const html = ticketHtml(buildKitchenTicket(order()))
     expect(html).not.toContain('class="meta"')
+  })
+})
+
+describe('cupLabelsHtml', () => {
+  const labels = buildCupLabels({
+    orderNumber: 'Q7-261216-0042',
+    dailyNumber: 42,
+    fulfillmentType: 'DINE_IN',
+    tableName: 'Bàn 5',
+    createdAt: '2026-12-16T03:05:00Z',
+    items: [
+      { id: 'a', position: 0, qty: 2, name: 'Trà đào <cam>', options: ['Ít đá'], note: null },
+      { id: 'b', position: 1, qty: 1, name: 'Bạc xỉu', options: [], note: null },
+    ],
+  })
+
+  it('renders one block per cup, keeping Vietnamese, with a page break between labels only', () => {
+    const html = cupLabelsHtml(labels, 58)
+    expect(html.match(/<section class="label"/g)).toHaveLength(3)
+    expect(html).toContain('size: 58mm auto')
+    expect(html).toContain('.label:last-child { break-after: auto;')
+    expect(html).toContain('Bạc xỉu')
+    expect(html).toContain('0042-3 · 3/3')
+    expect(html).toContain('Bàn 5 · 10:05')
+    expect(html).toContain('Q7-261216-0042')
+    expect(html).toContain('Trà đào &lt;cam&gt;')
+    expect(html).not.toContain('In lại')
+  })
+
+  it('marks reprinted labels', () => {
+    const reprinted = buildCupLabels({ orderNumber: 'Q7-261216-0042', dailyNumber: 42, fulfillmentType: 'PICKUP', createdAt: '2026-12-16T03:05:00Z', items: [{ id: 'a', position: 0, qty: 1, name: 'Trà', options: [], note: null }] }, { reprintedAt: '2026-12-16T03:55:00Z' })
+    expect(cupLabelsHtml(reprinted)).toContain('<div class="reprint">In lại 10:55</div>')
   })
 })

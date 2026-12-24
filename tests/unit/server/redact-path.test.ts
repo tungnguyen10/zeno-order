@@ -9,6 +9,8 @@ describe('redactPath (invitation tokens)', () => {
     ['/api/invitations/abc123_-XYZ', '/api/invitations/[REDACTED]'],
     ['/api/invitations/abc123_-XYZ/accept', '/api/invitations/[REDACTED]/accept'],
     ['/invite/abc123', '/invite/[REDACTED]'],
+    ['/tv/tv-link-token_123', '/tv/[REDACTED]'],
+    ['/api/public/displays/tv-link-token_123/live', '/api/public/displays/[REDACTED]/live'],
     ['/api/stores/11111111-1111-4111-8111-111111111111/team/invitations', '/api/stores/11111111-1111-4111-8111-111111111111/team/invitations'],
     ['/api/public/stores/quan-a/orders', '/api/public/stores/quan-a/orders'],
   ])('%s → %s', (input, expected) => {

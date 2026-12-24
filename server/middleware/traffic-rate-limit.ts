@@ -14,12 +14,15 @@ export default defineApiHandler(async (event) => {
   const path = event.path.split('?')[0]!
   const tracking = path.match(/^\/api\/public\/orders\/([^/]+)$/i)
   const menu = path.match(/^\/api\/public\/stores\/([^/]+)\/(?:menu|fulfillment)$/i)
-  if (!tracking && !menu) return
+  const display = path.match(/^\/api\/public\/displays\/([^/]+)(?:\/live)?$/i)
+  if (!tracking && !menu && !display) return
   const db = getDb()
   const ip = hash(clientIp(event))
   const entries = tracking
     ? [[`tracking-ip:${ip}`, RATE_POLICIES.trackingIp], [`tracking:${hash(tracking[1]!)}`, RATE_POLICIES.tracking]] as const
-    : [[`menu:${hash(menu![1]!)}:${ip}`, RATE_POLICIES.menu]] as const
+    : display
+      ? [[`display-ip:${ip}`, RATE_POLICIES.displayIp], [`display:${hash(display[1]!)}:${ip}`, RATE_POLICIES.display]] as const
+      : [[`menu:${hash(menu![1]!)}:${ip}`, RATE_POLICIES.menu]] as const
   for (const [key, policy] of entries) {
     if (!(await consumeRateLimit(db, key, policy))) {
       setResponseHeader(event, 'Retry-After', policy.windowSec)

@@ -34,7 +34,7 @@ export async function createOrganizationWithStore(
       await tx.insert(organizationMembers).values({ orgId: org!.id, userId: user.userId, role: 'OWNER' })
       const [store] = await tx
         .insert(stores)
-        .values({ orgId: org!.id, name: input.storeName, slug: input.storeSlug })
+        .values({ orgId: org!.id, name: input.storeName, slug: input.storeSlug, code: input.storeCode })
         .returning()
 
       return {
@@ -44,6 +44,7 @@ export async function createOrganizationWithStore(
           orgId: store!.orgId,
           name: store!.name,
           slug: store!.slug,
+          code: store!.code,
           isAcceptingOrders: store!.isAcceptingOrders,
           role: 'OWNER' as const,
         },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BoardOrder } from '../../../shared/types/orders'
-import { applyStatus, detectNewOrderIds, emptyCounts, mergePage, shiftCounts } from '../../../app/utils/order-board'
+import { applyCupDone, applyStatus, cupKey, detectNewOrderIds, emptyCounts, mergePage, shiftCounts } from '../../../app/utils/order-board'
+import { withCups } from '../../support/board-fixtures'
 
 const order = (id: string, status: BoardOrder['status'] = 'NEW'): BoardOrder => ({
   id, publicCode: id.toUpperCase(), status, fulfillmentType: 'PICKUP', paymentMethod: 'PAY_ON_RECEIPT', paymentStatus: 'UNPAID',
@@ -52,5 +53,38 @@ describe('shiftCounts', () => {
 describe('mergePage', () => {
   it('appends only unseen orders, preserving order', () => {
     expect(mergePage([order('a'), order('b')], [order('b'), order('c')]).map(o => o.id)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('applyCupDone', () => {
+  const twoLines = () => withCups({
+    ...order('a', 'PREPARING'),
+    orderNumber: '261211-0042', dailyNumber: 42,
+    items: [
+      { id: 'i1', name: 'Trà đào', qty: 2, options: [], note: null, unitPriceVnd: 1, lineTotalVnd: 2 },
+      { id: 'i2', name: 'Bạc xỉu', qty: 1, options: [], note: null, unitPriceVnd: 1, lineTotalVnd: 1 },
+    ],
+  })
+
+  it('ticks one cup and recounts the progress from the cups themselves', () => {
+    const ticked = applyCupDone(applyCupDone(twoLines(), 3, true), 2, true)
+    expect(ticked.items.map(item => item.cups)).toEqual([
+      [{ cupNo: 1, done: false }, { cupNo: 2, done: true }],
+      [{ cupNo: 3, done: true }],
+    ])
+    expect([ticked.cupsDone, ticked.cupsTotal]).toEqual([2, 3])
+    expect(applyCupDone(ticked, 3, false).cupsDone).toBe(1)
+  })
+
+  it('leaves the order untouched for a cup it does not have, and never mutates its input', () => {
+    const original = twoLines()
+    expect(applyCupDone(original, 9, true)).toBe(original)
+    applyCupDone(original, 1, true)
+    expect(original.items[0]!.cups[0]!.done).toBe(false)
+    expect(original.cupsDone).toBe(0)
+  })
+
+  it('keys a pending cup by order and cup number', () => {
+    expect(cupKey('o1', 3)).toBe('o1#3')
   })
 })

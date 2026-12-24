@@ -36,6 +36,9 @@ const mode = ref<FulfillmentType>('PICKUP')
 const submitting = ref(false)
 const paymentMethod = shallowRef<PaymentMethod>('PAY_ON_RECEIPT')
 const notice = ref<Notice | null>(null)
+// Quyết định 8 (plan Giai đoạn 2): báo khách rằng quán lưu SĐT và lịch sử đơn, chỉ dùng trong quán.
+const PHONE_DATA_NOTICE = 'Quán lưu SĐT và lịch sử đơn để phục vụ bạn tốt hơn lần sau, chỉ dùng trong quán.'
+const phoneHelp = computed(() => (mode.value === 'DINE_IN' ? `Tuỳ chọn, để quán nhớ bạn lần sau. ${PHONE_DATA_NOTICE}` : PHONE_DATA_NOTICE))
 
 const atTable = computed(() => props.dineInEnabled && !!props.tableToken && !!props.tableLabel)
 const modes = computed<{ value: FulfillmentType, label: string }[]>(() => {
@@ -64,7 +67,8 @@ watch(canPayQr, (available) => {
   if (!available) paymentMethod.value = 'PAY_ON_RECEIPT'
 })
 const paymentItems = computed(() => [
-  { value: 'PAY_ON_RECEIPT' as const, label: 'Trả tiền khi nhận món' },
+  // Ngồi tại bàn thì khách dùng xong mới trả: nói thẳng "Trả sau" thay vì "khi nhận món".
+  { value: 'PAY_ON_RECEIPT' as const, label: atTable.value ? 'Trả sau, khi dùng xong' : 'Trả tiền khi nhận món' },
   ...(canPayQr.value ? [{ value: 'BANK_QR' as const, label: 'Chuyển khoản (VietQR)' }] : []),
 ])
 const canSubmit = computed(() => props.acceptingOrders && modes.value.length > 0 && cart.lines.value.length > 0 && !cart.hasStale.value)
@@ -140,6 +144,7 @@ async function submit() {
     recent.add({
       token: res.guestToken,
       publicCode: res.publicCode,
+      orderNumber: res.orderNumber,
       storeSlug: props.slug,
       storeName: props.storeName,
       totalVnd: res.totalVnd,
@@ -151,6 +156,7 @@ async function submit() {
         quantity: line.quantity,
         note: line.note,
       })),
+      ...(mode.value === 'DINE_IN' && props.tableToken ? { tableToken: props.tableToken } : {}),
     })
     // Conversion event, no PII: value, fulfillment, payment method and item count only.
     analytics.track('order_placed', {
@@ -220,7 +226,10 @@ function handleError(err: unknown) {
       notice.value = { color: 'warning', title: 'Khu vực giao hàng không còn được hỗ trợ', description: 'Hãy chọn khu vực khác.' }
       return emit('refresh')
     case 'RATE_LIMITED':
-      notice.value = { color: 'warning', title: 'Bạn đặt quá nhanh', description: 'Vui lòng thử lại sau ít phút.' }
+      // Giới hạn theo bàn/SĐT mang lý do riêng; lời nhắn server đã nói rõ cần làm gì.
+      notice.value = error.details && typeof error.details === 'object' && 'reason' in error.details
+        ? { color: 'warning', title: 'Chưa đặt thêm được', description: error.message }
+        : { color: 'warning', title: 'Bạn đặt quá nhanh', description: 'Vui lòng thử lại sau ít phút.' }
       return
     default:
       notice.value = { color: 'error', title: 'Chưa gửi được đơn', description: 'Bấm "Đặt món" để thử lại. Đơn sẽ không bị đặt trùng.' }
@@ -316,6 +325,11 @@ function handleError(err: unknown) {
           Quán chưa mở hình thức nhận món nào. Vui lòng quay lại sau.
         </div>
 
+        <p v-else-if="atTable" class="flex items-center gap-3 rounded-md bg-success/10 px-3 py-2.5 text-sm text-default ring-1 ring-success/30" data-testid="table-strip">
+          <UIcon name="i-lucide-armchair" class="size-5 shrink-0 text-success" />
+          <span>Món sẽ được mang ra <strong class="font-semibold">{{ tableLabel }}</strong></span>
+        </p>
+
         <div v-else role="radiogroup" aria-label="Hình thức nhận món" class="grid gap-2" :class="modes.length > 1 ? 'grid-cols-2' : 'grid-cols-1'">
           <ZButton
             v-for="item in modes"
@@ -337,7 +351,7 @@ function handleError(err: unknown) {
             <ZFormField label="Tên của bạn" name="customer.name">
               <ZInput v-model="form.customer.name" size="lg" autocomplete="name" :maxlength="CHECKOUT_LIMITS.maxName" />
             </ZFormField>
-            <ZFormField label="Số điện thoại" name="customer.phone">
+            <ZFormField label="Số điện thoại" name="customer.phone" :help="phoneHelp">
               <ZInput v-model="form.customer.phone" size="lg" type="tel" inputmode="tel" autocomplete="tel" :maxlength="24" />
             </ZFormField>
           </component>

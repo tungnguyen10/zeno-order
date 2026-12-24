@@ -1,3 +1,4 @@
+import type { CupLabel } from '#shared/cup-labels'
 import type { KitchenTicket } from '#shared/kitchen-ticket'
 
 function escapeHtml(value: string): string {
@@ -43,8 +44,47 @@ ${meta.length ? `<hr><div class="meta">${meta.join('')}</div>` : ''}
 </body></html>`
 }
 
-/** Prints the ticket through a hidden iframe so no popup permission is needed (works for manual and auto-print). */
-export function printTicketViaBrowser(ticket: KitchenTicket, widthMm = 80): void {
+/**
+ * Tem ly cho hộp thoại in của trình duyệt (giữ dấu tiếng Việt): mỗi tem một khối, ngắt trang sau mỗi tem nên máy in
+ * giấy cuộn đẩy giấy giữa các tem. Thuần, để test được.
+ */
+export function cupLabelsHtml(labels: readonly CupLabel[], widthMm = 80): string {
+  const blocks = labels.map((label) => {
+    const options = label.options.length ? `<div class="opt">${escapeHtml(label.options.join(', '))}</div>` : ''
+    const note = label.note ? `<div class="opt">* ${escapeHtml(label.note)}</div>` : ''
+    const reprint = label.reprintLabel ? `<div class="reprint">${escapeHtml(label.reprintLabel)}</div>` : ''
+    const place = [label.placeLabel, label.timeLabel].filter(Boolean).map(escapeHtml).join(' · ')
+    return `<section class="label" data-cup="${escapeHtml(label.cupCode)}">
+<div class="call">${escapeHtml(label.callNumber)}</div>
+<div class="cup">${escapeHtml(label.cupCode)} · ${escapeHtml(label.progress)}</div>
+<hr>
+<div class="name">${escapeHtml(label.name)}</div>${options}${note}
+<div class="place">${place}</div>${reprint}
+<div class="number">${escapeHtml(label.orderNumber)}</div>
+</section>`
+  }).join('\n')
+  const title = labels[0] ? `Tem ${escapeHtml(labels[0].callNumber)}` : 'Tem ly'
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${title}</title>
+<style>
+  @page { size: ${widthMm}mm auto; margin: 3mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { width: ${widthMm - 8}mm; font-family: 'Courier New', monospace; color: #000; }
+  .label { break-after: page; page-break-after: always; padding-bottom: 4mm; }
+  .label:last-child { break-after: auto; page-break-after: auto; }
+  .call { text-align: center; font-size: 28px; font-weight: 700; }
+  .cup { text-align: center; font-size: 16px; font-weight: 700; }
+  hr { border: none; border-top: 1px dashed #000; margin: 4px 0; }
+  .name { font-size: 16px; font-weight: 700; }
+  .opt { font-size: 13px; padding-left: 12px; }
+  .place, .reprint { font-size: 13px; margin-top: 4px; }
+  .number { font-size: 11px; margin-top: 2px; }
+</style></head><body>
+${blocks}
+</body></html>`
+}
+
+/** In một tài liệu HTML qua iframe ẩn, không cần quyền mở cửa sổ (dùng cho in tay và tự in). */
+export function printHtmlViaBrowser(html: string): void {
   const iframe = document.createElement('iframe')
   Object.assign(iframe.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' })
   document.body.appendChild(iframe)
@@ -55,7 +95,7 @@ export function printTicketViaBrowser(ticket: KitchenTicket, widthMm = 80): void
     return
   }
   doc.open()
-  doc.write(ticketHtml(ticket, widthMm))
+  doc.write(html)
   doc.close()
   const run = () => {
     win.focus()
@@ -64,4 +104,13 @@ export function printTicketViaBrowser(ticket: KitchenTicket, widthMm = 80): void
   }
   if (doc.readyState === 'complete') run()
   else win.addEventListener('load', run)
+}
+
+/** Prints the ticket through a hidden iframe so no popup permission is needed (works for manual and auto-print). */
+export function printTicketViaBrowser(ticket: KitchenTicket, widthMm = 80): void {
+  printHtmlViaBrowser(ticketHtml(ticket, widthMm))
+}
+
+export function printCupLabelsViaBrowser(labels: readonly CupLabel[], widthMm = 80): void {
+  printHtmlViaBrowser(cupLabelsHtml(labels, widthMm))
 }

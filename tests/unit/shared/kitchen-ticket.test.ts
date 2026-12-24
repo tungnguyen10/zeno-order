@@ -21,6 +21,11 @@ describe('buildKitchenTicket', () => {
     expect(ticket).toMatchObject({ code: 'A1B2C3', placeLabel: 'Mang đi', timeLabel: '12:00' })
   })
 
+  it('prints the call number when the order has one, so the paper matches the kitchen card', () => {
+    expect(buildKitchenTicket(order({ dailyNumber: 42 })).code).toBe('0042')
+    expect(ticketToText(buildKitchenTicket(order({ dailyNumber: 42 })))).toContain('#0042')
+  })
+
   it('uses the table name for dine-in, and a generic label when missing', () => {
     expect(buildKitchenTicket(order({ fulfillmentType: 'DINE_IN', tableName: 'Bàn 05' })).placeLabel).toBe('Bàn 05')
     expect(buildKitchenTicket(order({ fulfillmentType: 'DINE_IN', tableName: null })).placeLabel).toBe('Tại bàn')
