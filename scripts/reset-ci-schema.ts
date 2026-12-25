@@ -5,6 +5,9 @@ import { attestBranch, safeErrorSummary } from './lib/branch-attestation.mjs'
 // Schema-only branches contain no production rows, including migration history.
 // Schema-only clones retain empty neon_auth DDL but no Auth integration.
 // Refuse any Auth rows before removing that empty schema for fresh CI-only provisioning.
+// Neon may hand that schema to its own role; CI then cannot drop it. CI runs with
+// auth: false and migrations only touch public, so a verified-empty neon_auth the
+// CI role does not own is left in place instead.
 // On failure, print the stage and a redacted cause so a red CI run says what broke.
 let stage = 'scope check'
 try {
@@ -21,8 +24,13 @@ try {
     if (result.rows[0]?.occupied !== false) throw new Error(`Refusing to remove populated managed Auth schema (table ${tablename})`)
   }
   stage = 'schema rebuild'
-  await db.execute(sql`drop schema if exists neon_auth cascade; drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public`)
-  console.log('Rebuilt empty app schemas on attested CI branch')
+  const owner = await db.execute<{ owned: boolean }>(sql`select pg_has_role(nspowner, 'MEMBER') as owned from pg_namespace where nspname = 'neon_auth'`)
+  const dropAuth = owner.rows[0]?.owned === true
+  if (dropAuth) await db.execute(sql`drop schema if exists neon_auth cascade`)
+  await db.execute(sql`drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public`)
+  console.log(dropAuth || !owner.rows.length
+    ? 'Rebuilt empty app schemas on attested CI branch'
+    : 'Rebuilt empty app schemas on attested CI branch; left the empty provider-owned neon_auth schema in place')
 }
 catch (error) {
   console.error(`CI schema reset refused or failed at ${stage}`)

@@ -60,7 +60,7 @@ Real SePay HMAC/API-key payloads, webhook integer/API UUID correlation, VA recei
 
 ### CI environment contract and provider evidence
 
-CI app databases are attested schema-only Neon branches, with at most two active jobs. Fresh migrations run after rebuilding empty app schemas. Schema-only cloning retains empty `neon_auth` DDL but no Auth service binding; the CI reset refuses any Auth rows before deleting that empty DDL. Storage is provisioned per run without Auth, Functions or triggers.
+CI app databases are attested schema-only Neon branches, with at most two active jobs. Fresh migrations run after rebuilding empty app schemas. Schema-only cloning retains empty `neon_auth` DDL but no Auth service binding; the CI reset refuses any Auth rows before deleting that empty DDL. Since 2026-12 Neon may give that schema to its own role; the reset then leaves the verified-empty `neon_auth` in place (CI runs with `auth: false` and migrations only touch `public`) and still rebuilds `public` and `drizzle`. Storage is provisioned per run without Auth, Functions or triggers.
 
 Fresh managed Auth provisioning returned HTTP 412 `permission denied for database neondb`, including when read-only metadata confirmed both the DB owner and managed `neon_auth` role had CONNECT/CREATE. A narrowly scoped temporary CREATE experiment was fully restored and removed from the final implementation; no production privileges were changed. This fresh-provisioning path remains an environment limitation, not a verified deployment capability.
 
