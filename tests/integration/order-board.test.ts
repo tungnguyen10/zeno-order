@@ -85,7 +85,8 @@ describe('listBoard tabs', () => {
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
     expect(board.readyOrderIds).toHaveLength(100)
     expect(board.readyOrderIds[0]).toBe(older.id)
-  })
+    // 100+ orders one after another: ~30 s from a CI runner to Neon.
+  }, 120_000)
 
   it('keeps id lists newest-first within 12 hours, so forgotten orders never crowd out a new one', async () => {
     const a = await createTenant('stale-ids')
@@ -107,7 +108,7 @@ describe('listBoard tabs', () => {
     expect(board.readyOrderIds).toEqual([])
     // Bảng đơn vẫn hiện đơn bị bỏ quên để nhân viên dọn: cửa sổ 12 giờ chỉ áp cho danh sách id.
     expect(board.counts.doing).toBe(102)
-  })
+  }, 120_000)
 
   it('orders active tabs oldest-first and "other" newest-first', async () => {
     const a = await createTenant('order')
@@ -188,7 +189,7 @@ describe('listBoard pagination', () => {
     expect(seen).toHaveLength(35)
     expect(new Set(seen).size).toBe(35)
     expect(seen).toEqual([...seen].sort())
-  })
+  }, 120_000)
 
   it('keeps microsecond precision in the cursor (no repeated row between pages)', async () => {
     const a = await createTenant('micro')

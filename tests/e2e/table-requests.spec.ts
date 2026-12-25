@@ -28,11 +28,17 @@ test('a guest at a table calls staff and asks for the bill; staff see both and c
   await expect(guest.getByText(/không tự sửa được nữa/)).toBeVisible()
   await expectNoHorizontalOverflow(guest)
 
+  // Retried in case the first tap lands before hydration. Tap only while the button takes taps: the send plus
+  // the refresh behind it can outlast one try against a real database, and a sent request then disables the
+  // button for good, so a blind second tap would wait on it forever.
+  const callStaff = guest.getByTestId('request-CALL_STAFF')
   await expect(async () => {
-    await guest.getByTestId('request-CALL_STAFF').click()
-    await expect(guest.getByTestId('request-CALL_STAFF')).toHaveText(/Đã gọi/, { timeout: 2000 })
+    if (await callStaff.isEnabled()) await callStaff.click()
+    await expect(callStaff).toHaveText(/Đã gọi/, { timeout: 5_000 })
   }).toPass()
-  await expect(guest.getByTestId('request-CALL_STAFF')).toBeDisabled()
+  await expect(callStaff).toBeDisabled()
+  // A poll can show "Đã gọi" before the send's own refresh is back; the page takes one request at a time.
+  await expect(callStaff).not.toHaveAttribute('aria-busy', 'true')
   await guest.getByTestId('request-BILL').click()
   await expect(guest.getByTestId('request-BILL')).toHaveText(/Đã xin hoá đơn/)
 
@@ -41,14 +47,21 @@ test('a guest at a table calls staff and asks for the bill; staff see both and c
   await expect(page.getByTestId('table-request-CALL_STAFF')).toContainText('Bàn 05 gọi nhân viên')
   await expect(page.getByTestId('table-request-BILL')).toContainText('Bàn 05 xin thanh toán')
   await expectNoHorizontalOverflow(page)
+  // "Xong" hides the request at once and saves behind it: wait for the save before moving on, or leaving the
+  // page cancels it on its way to a real database.
+  const doneSaved = () => page.waitForResponse(res => res.request().method() === 'POST' && /\/table-requests\/[^/]+\/done$/.test(res.url()))
+  const staffDone = doneSaved()
   await page.getByRole('button', { name: 'Xong: Bàn 05 gọi nhân viên' }).click()
   await expect(page.getByTestId('table-request-CALL_STAFF')).toHaveCount(0)
+  expect((await staffDone).ok()).toBe(true)
 
   // The kitchen screen shows what is still open.
   await page.goto('/app/kitchen')
   await expect(page.getByTestId('table-request-BILL')).toBeVisible()
+  const billDone = doneSaved()
   await page.getByRole('button', { name: 'Xong: Bàn 05 xin thanh toán' }).click()
   await expect(page.getByTestId('table-requests')).toHaveCount(0)
+  expect((await billDone).ok()).toBe(true)
 
   // The guest can call again once staff handled it.
   await expect(guest.getByTestId('request-CALL_STAFF')).toHaveText(/Gọi nhân viên/, { timeout: 10_000 })

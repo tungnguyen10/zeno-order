@@ -128,7 +128,8 @@ describe('POST /api/public/stores/:slug/orders', () => {
     for (let i = 0; i < RATE_POLICIES.checkout.limit; i++) expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(i)), '192.0.2.77')).status).toBe(201)
     expect(await post(limited.store.slug, pickupBody(limitedMenu, guest(100)), '192.0.2.77')).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED' } })
     expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(101)), '192.0.2.78')).status).toBe(201)
-  })
+    // 42 real checkouts one after another: ~60 s from a CI runner to Neon.
+  }, 180_000)
 
   it('429 RATE_LIMITED with a clear reason when one phone already has 2 orders in progress', async () => {
     const busy = await createTenant('busy-phone')
