@@ -119,7 +119,8 @@ describe('TV links', () => {
     expect(live.waiting.map(o => o.id)).toEqual([fresh.id])
     expect(live.preparing).toHaveLength(59)
     expect(live.preparing.map(o => o.id)).toEqual(forgotten.slice(2))
-  })
+    // 62 orders one after another: ~30 s from a CI runner to Neon.
+  }, 120_000)
 
   it('the menu TV gets dine-in orders by table: ready first, no items, no names', async () => {
     const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'MENU' }, BASE)

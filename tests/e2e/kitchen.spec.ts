@@ -269,10 +269,13 @@ test('kitchen starts an order, ticks its cups one by one, and the last cup sends
   await expectNoHorizontalOverflow(page)
   await expect(ticket.getByRole('button', { name: 'Xong cả đơn' })).toBeVisible()
 
-  // A tick is saved, not just drawn.
+  // A tick is saved, not just drawn. The box ticks at once; reload only once the server has answered, or the
+  // reload cancels the save still on its way to a real database.
+  const saved = page.waitForResponse(res => res.request().method() === 'PATCH' && res.url().endsWith(`/orders/${order.id}/cups/1`))
   await cup(1, 'Trà đào cam sả', false).click()
   await expect(cup(1, 'Trà đào cam sả', true)).toHaveAttribute('aria-checked', 'true')
   await expect(ticket.getByTestId('ticket-cups')).toHaveText('1/3 ly xong')
+  expect((await saved).ok()).toBe(true)
   await page.reload()
   await expect(cup(1, 'Trà đào cam sả', true)).toBeVisible()
 

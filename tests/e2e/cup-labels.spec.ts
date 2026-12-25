@@ -68,7 +68,8 @@ test('kitchen prints one label per cup, and reprints all, one dish or one cup', 
   const sheet = page.getByTestId('reprint-sheet')
   await expect(sheet).toBeVisible()
   await expectNoHorizontalOverflow(page)
-  for (const target of await sheet.getByRole('checkbox').all()) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // Polled: the sheet slides in, and WebKit can measure a box a hair short mid-animation.
+  for (const target of await sheet.getByRole('checkbox').all()) await expect.poll(async () => (await target.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
   await expect(page.getByRole('button', { name: 'Chọn tem để in lại' })).toBeDisabled()
 
   // One torn cup.

@@ -28,9 +28,13 @@ test('a guest at a table calls staff and asks for the bill; staff see both and c
   await expect(guest.getByText(/không tự sửa được nữa/)).toBeVisible()
   await expectNoHorizontalOverflow(guest)
 
+  // Retried in case the first tap lands before hydration. Tap only while the button takes taps: the send plus
+  // the refresh behind it can outlast one try against a real database, and a sent request then disables the
+  // button for good, so a blind second tap would wait on it forever.
+  const callStaff = guest.getByTestId('request-CALL_STAFF')
   await expect(async () => {
-    await guest.getByTestId('request-CALL_STAFF').click()
-    await expect(guest.getByTestId('request-CALL_STAFF')).toHaveText(/Đã gọi/, { timeout: 2000 })
+    if (await callStaff.isEnabled()) await callStaff.click()
+    await expect(callStaff).toHaveText(/Đã gọi/, { timeout: 5_000 })
   }).toPass()
   await expect(guest.getByTestId('request-CALL_STAFF')).toBeDisabled()
   await guest.getByTestId('request-BILL').click()
