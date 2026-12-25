@@ -1,4 +1,4 @@
-import { safeNeonDiagnostic } from '../../../scripts/lib/branch-attestation.mjs'
+import { safeErrorSummary, safeNeonDiagnostic } from '../../../scripts/lib/branch-attestation.mjs'
 import { describe, expect, it } from 'vitest'
 import { validateEnv } from '../../../scripts/lib/env-check.mjs'
 import { auditFindings } from '../../../scripts/lib/audit-filter.mjs'
@@ -47,4 +47,24 @@ it('keeps CI provider diagnostics useful without printing URLs, credential lines
   const result = safeNeonDiagnostic('ERROR validation failed\npostgresql://u:private@host/db\nAWS_SECRET_ACCESS_KEY=short-secret\nabcdefghijklmnopqrstuvwxyz0123456789\nInvalid config field')
   expect(result).toContain('Invalid config field')
   expect(result).not.toMatch(/private|short-secret|abcdefghijklmnopqrstuvwxyz/)
+})
+
+it('summarises a CI failure with its codes and causes, still without URLs, credential lines or opaque keys', () => {
+  const pg = Object.assign(new Error('permission denied for schema neon_auth'), { code: '42501' })
+  const drizzle = new Error('Failed query: select 1', { cause: pg })
+  const summary = safeErrorSummary(drizzle)
+  expect(summary).toContain('Failed query: select 1')
+  expect(summary).toContain('[42501]: permission denied for schema neon_auth')
+
+  const neon = new Error('Neon operation failed', { cause: { exitCode: 1, diagnostic: 'ERROR: branch quota exceeded\nhttps://console.neon.tech/x?api_key=abc' } })
+  const neonSummary = safeErrorSummary(neon)
+  expect(neonSummary).toContain('Neon CLI exit code 1')
+  expect(neonSummary).toContain('branch quota exceeded')
+  expect(neonSummary).not.toMatch(/console\.neon\.tech|abc/)
+
+  const leaky = new Error('connect failed postgresql://neondb_owner:hunter2@ep-x.neon.tech/neondb token=abcdefghijklmnopqrstuvwxyz0123')
+  expect(safeErrorSummary(leaky)).not.toMatch(/hunter2|abcdefghijklmnopqrstuvwxyz|neon\.tech/)
+  const auth = Object.assign(new Error('password authentication failed for user "neondb_owner" (hunter2)'), { code: '28P01' })
+  expect(safeErrorSummary(auth)).toBe('Error [28P01]: [line withheld: sensitive keyword]')
+  expect(safeErrorSummary('not an error')).toBe('No safe diagnostic available')
 })
