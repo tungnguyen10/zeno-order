@@ -12,7 +12,8 @@ import { attestBranch, safeErrorSummary } from './lib/branch-attestation.mjs'
 let stage = 'scope check'
 const pgCode = (error: unknown): string | undefined => {
   for (let current = error, depth = 0; current instanceof Error && depth < 3; current = current.cause, depth++) {
-    if (typeof (current as { code?: unknown }).code === 'string') return (current as { code: string }).code
+    const code: unknown = (current as Error & { code?: unknown }).code
+    if (typeof code === 'string') return code
   }
   return undefined
 }
