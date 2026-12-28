@@ -37,8 +37,7 @@ test('a guest at a table calls staff and asks for the bill; staff see both and c
     await expect(callStaff).toHaveText(/Đã gọi/, { timeout: 5_000 })
   }).toPass()
   await expect(callStaff).toBeDisabled()
-  // A poll can show "Đã gọi" before the send's own refresh is back; the page takes one request at a time.
-  await expect(callStaff).not.toHaveAttribute('aria-busy', 'true')
+  // Right away: each button waits on its own, so the bill is not dropped while the call's refresh is still out.
   await guest.getByTestId('request-BILL').click()
   await expect(guest.getByTestId('request-BILL')).toHaveText(/Đã xin hoá đơn/)
 

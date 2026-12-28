@@ -48,13 +48,20 @@ const loading = ref(true)
 const notFound = ref(false)
 const connectionLost = ref(false)
 
+// Nhiều lượt tải có thể chồng nhau (polling, sau khi gọi nhân viên, sau khi xin hoá đơn): chỉ lượt bắt đầu sau cùng
+// được ghi, để một phản hồi cũ về muộn không xoá yêu cầu khách vừa gửi.
+let refreshSeq = 0
 async function refresh() {
+  const seq = ++refreshSeq
   try {
-    order.value = await $fetch<PublicOrderView>(`/api/public/orders/${encodeURIComponent(token)}`)
+    const next = await $fetch<PublicOrderView>(`/api/public/orders/${encodeURIComponent(token)}`)
+    if (seq !== refreshSeq) return
+    order.value = next
     connectionLost.value = false
     notFound.value = false
   }
   catch (err) {
+    if (seq !== refreshSeq) return
     if (extractApiError(err).code === 'NOT_FOUND') notFound.value = true
     else connectionLost.value = true
   }
@@ -70,11 +77,18 @@ const atTable = computed(() => order.value?.fulfillmentType === 'DINE_IN' && !!o
 const canRequest = computed(() => atTable.value && order.value?.status !== 'CANCELLED')
 const openRequests = computed(() => new Set(order.value?.openRequests ?? []))
 const lockedForEdit = computed(() => atTable.value && !!order.value && !order.value.canGuestCancel && !finished.value)
-const requesting = shallowRef<TableRequestKind | null>(null)
+// Mỗi nút chờ riêng: đang gọi nhân viên vẫn xin hoá đơn được ngay, và ngược lại.
+const requesting = shallowRef<ReadonlySet<TableRequestKind>>(new Set())
+function setRequesting(kind: TableRequestKind, on: boolean) {
+  const next = new Set(requesting.value)
+  if (on) next.add(kind)
+  else next.delete(kind)
+  requesting.value = next
+}
 
 async function sendRequest(kind: TableRequestKind) {
-  if (requesting.value || openRequests.value.has(kind)) return
-  requesting.value = kind
+  if (requesting.value.has(kind) || openRequests.value.has(kind)) return
+  setRequesting(kind, true)
   try {
     await $fetch<GuestTableRequestResponse>(`/api/public/orders/${encodeURIComponent(token)}/requests`, { method: 'POST', body: { kind } })
     toast.add({ color: 'success', icon: 'i-lucide-check', title: kind === 'BILL' ? 'Đã báo quán, nhân viên sẽ mang hoá đơn tới' : 'Đã gọi, nhân viên sẽ tới bàn ngay' })
@@ -84,7 +98,7 @@ async function sendRequest(kind: TableRequestKind) {
   }
   finally {
     try { await refresh() }
-    finally { requesting.value = null }
+    finally { setRequesting(kind, false) }
   }
 }
 
@@ -222,7 +236,7 @@ onBeforeUnmount(() => {
             size="lg"
             block
             :icon="openRequests.has(item.kind) ? 'i-lucide-check' : item.icon"
-            :loading="requesting === item.kind"
+            :loading="requesting.has(item.kind)"
             :disabled="openRequests.has(item.kind) || (item.kind === 'BILL' && order.paymentStatus === 'PAID')"
             :data-testid="`request-${item.kind}`"
             @click="sendRequest(item.kind)"
