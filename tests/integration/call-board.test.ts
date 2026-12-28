@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toVnDate } from '#shared/vn-date'
 import type { StoreContext } from '../../server/auth/guards'
 import { closeDb, getDb } from '../../server/db/client'
@@ -140,8 +140,14 @@ describe('A10 — callOrderNumber', () => {
 
   it(`allows ${RATE_POLICIES.callNumber.limit} calls per order, then rate-limits`, async () => {
     const done = await readyOrder()
-    for (let i = 0; i < RATE_POLICIES.callNumber.limit; i++) await callOrderNumber(getDb(), ctxOf(), done.id)
-    expect((await appError(callOrderNumber(getDb(), ctxOf(), done.id))).code).toBe('RATE_LIMITED')
+    // Counts reset on fixed 10-minute marks of the clock; freeze the clock (only Date) so a slow run against Neon
+    // cannot straddle one and get a fresh count.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date() })
+    try {
+      for (let i = 0; i < RATE_POLICIES.callNumber.limit; i++) await callOrderNumber(getDb(), ctxOf(), done.id)
+      expect((await appError(callOrderNumber(getDb(), ctxOf(), done.id))).code).toBe('RATE_LIMITED')
+    }
+    finally { vi.useRealTimers() }
     const calls = await getDb().select().from(orderEvents).where(and(eq(orderEvents.orderId, done.id), eq(orderEvents.eventType, 'CALLED')))
     expect(calls).toHaveLength(RATE_POLICIES.callNumber.limit)
   })

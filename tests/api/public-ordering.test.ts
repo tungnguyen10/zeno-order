@@ -125,11 +125,21 @@ describe('POST /api/public/stores/:slug/orders', () => {
     const limitedMenu = await seedMenu(limited.store)
     // Distinct phones so the per-phone open-order cap (2) does not trip before the ip ceiling.
     const guest = (i: number) => ({ customer: { name: 'Lan', phone: `09${String(10_000_000 + i).slice(-8)}` } })
-    for (let i = 0; i < RATE_POLICIES.checkout.limit; i++) expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(i)), '192.0.2.77')).status).toBe(201)
-    expect(await post(limited.store.slug, pickupBody(limitedMenu, guest(100)), '192.0.2.77')).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED' } })
-    expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(101)), '192.0.2.78')).status).toBe(201)
-    // 42 real checkouts one after another: ~60 s from a CI runner to Neon.
-  }, 180_000)
+    // Counts reset on fixed marks of the clock (every 10 min). 42 real checkouts take up to ~3 min from a CI runner
+    // to Neon, so a run can straddle a mark and get a fresh count; that run is repeated once from a new ip, and a
+    // repeat shorter than the window cannot straddle another.
+    const windowOf = () => Math.floor(Date.now() / (RATE_POLICIES.checkout.windowSec * 1000))
+    for (let attempt = 0; ; attempt++) {
+      const ip = `192.0.2.${77 + attempt}`
+      const window = windowOf()
+      for (let i = 0; i < RATE_POLICIES.checkout.limit; i++) expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(attempt * 1000 + i)), ip)).status).toBe(201)
+      const over = await post(limited.store.slug, pickupBody(limitedMenu, guest(attempt * 1000 + 100)), ip)
+      if (attempt === 0 && windowOf() !== window) continue
+      expect(over).toMatchObject({ status: 429, body: { code: 'RATE_LIMITED' } })
+      break
+    }
+    expect((await post(limited.store.slug, pickupBody(limitedMenu, guest(9999)), '192.0.2.200')).status).toBe(201)
+  }, 480_000)
 
   it('429 RATE_LIMITED with a clear reason when one phone already has 2 orders in progress', async () => {
     const busy = await createTenant('busy-phone')
