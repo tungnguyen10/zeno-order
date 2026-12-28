@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
-import { neon } from './lib/branch-attestation.mjs'
+import { neon, safeErrorSummary } from './lib/branch-attestation.mjs'
 
 try {
   const branch = process.env.CI_BRANCH
@@ -32,4 +32,8 @@ try {
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
 }
-catch { console.error('CI environment export failed; explicit branch/services or provider provisioning require attention'); process.exitCode = 1 }
+catch (error) {
+  console.error('CI environment export failed; explicit branch/services or provider provisioning require attention')
+  console.error(safeErrorSummary(error))
+  process.exitCode = 1
+}

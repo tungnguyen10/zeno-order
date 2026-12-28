@@ -30,7 +30,9 @@ afterAll(async () => {
   await closeDb()
 })
 
-describe('G — sample orders', () => {
+// One seed run is ~100 statements in one transaction: ~30 s from a CI runner to Neon, and some tests seed
+// two or three times.
+describe('G — sample orders', { timeout: 180_000 }, () => {
   it('writes the whole set once: every status, three days, normalised names and phones, a menu if missing', async () => {
     await expect(seedSampleOrders(getDb(), tenant.store.id)).resolves.toEqual({ created: true, orders: SAMPLE_ORDERS.length })
     const rows = await storeOrders()
