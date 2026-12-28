@@ -27,7 +27,7 @@ ALTER TABLE "orders" ADD COLUMN "customer_name_search" text;--> statement-breakp
 ALTER TABLE "orders" ADD COLUMN "customer_id" uuid;--> statement-breakpoint
 ALTER TABLE "orders" ADD COLUMN "last_called_at" timestamp with time zone;--> statement-breakpoint
 -- Điền số đơn cho đơn cũ: thứ tự theo created_at trong từng (cửa hàng, ngày giờ Việt Nam).
-UPDATE "orders" AS o SET "order_date" = n.d, "daily_number" = n.k, "order_number" = to_char(n.d, 'YYMMDD') || '-' || lpad(n.k::text, 4, '0')
+UPDATE "orders" AS o SET "order_date" = n.d, "daily_number" = n.k, "order_number" = to_char(n.d, 'YYMMDD') || '-' || lpad(n.k::text, greatest(4, length(n.k::text)), '0')
 FROM (
 	SELECT "id", ("created_at" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS d,
 		row_number() OVER (PARTITION BY "store_id", ("created_at" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date ORDER BY "created_at", "id")::integer AS k
@@ -39,21 +39,24 @@ INSERT INTO "store_daily_counters" ("org_id", "store_id", "order_date", "last_nu
 SELECT "org_id", "store_id", "order_date", max("daily_number") FROM "orders" GROUP BY "org_id", "store_id", "order_date";--> statement-breakpoint
 -- Khách theo (tổ chức, SĐT); tên lấy từ đơn gần nhất có tên. Checkout luôn lưu SĐT đã chuẩn hóa; lọc lại cho chắc.
 INSERT INTO "customers" ("org_id", "phone", "name", "first_order_at")
-SELECT p."org_id", p."customer_phone",
-	(SELECT nullif(btrim(x."customer_name"), '') FROM "orders" AS x
-		WHERE x."org_id" = p."org_id" AND x."customer_phone" = p."customer_phone" AND nullif(btrim(x."customer_name"), '') IS NOT NULL
-		ORDER BY x."created_at" DESC, x."id" DESC LIMIT 1),
-	p.first_at
+SELECT p."org_id", p."customer_phone", nm."name", p.first_at
 FROM (
 	SELECT "org_id", "customer_phone", min("created_at") AS first_at FROM "orders"
 	WHERE "customer_phone" ~ '^0[0-9]{9}$' GROUP BY "org_id", "customer_phone"
-) AS p;--> statement-breakpoint
+) AS p
+-- Một lượt quét cho cả bảng (DISTINCT ON), không chạy lại truy vấn con cho từng SĐT.
+LEFT JOIN (
+	SELECT DISTINCT ON ("org_id", "customer_phone") "org_id", "customer_phone", nullif(btrim("customer_name"), '') AS "name" FROM "orders"
+	WHERE "customer_phone" ~ '^0[0-9]{9}$' AND nullif(btrim("customer_name"), '') IS NOT NULL
+	ORDER BY "org_id", "customer_phone", "created_at" DESC, "id" DESC
+) AS nm ON nm."org_id" = p."org_id" AND nm."customer_phone" = p."customer_phone";--> statement-breakpoint
 UPDATE "orders" AS o SET "customer_id" = c."id" FROM "customers" AS c
 WHERE c."org_id" = o."org_id" AND c."phone" = o."customer_phone";--> statement-breakpoint
--- Tên tìm kiếm: cùng kết quả với customerNameSearch() (shared/order-number.ts): NFC, bỏ dấu tiếng Việt, chữ thường, gộp khoảng trắng.
-UPDATE "orders" SET "customer_name_search" = nullif(btrim(regexp_replace(lower(translate(normalize("customer_name", NFC),
-	'áàảãạăắằẳẵặâấầẩẫậđéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÉÈẺẼẸÊẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÚÙỦŨỤƯỨỪỬỮỰÝỲỶỸỴ',
-	'aaaaaaaaaaaaaaaaadeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyAAAAAAAAAAAAAAAAADEEEEEEEEEEEIIIIIOOOOOOOOOOOOOOOOOUUUUUUUUUUUYYYYY')), '\s+', ' ', 'g')), '')
+-- Tên tìm kiếm: cùng kết quả với customerNameSearch() (shared/text-search.ts): tách dấu (NFD) rồi bỏ dấu, đ→d, chữ thường,
+-- gộp mọi khoảng trắng Unicode mà \s của JS nhận. Liệt kê khoảng trắng rõ ràng vì \s của Postgres tùy locale.
+UPDATE "orders" SET "customer_name_search" = nullif(btrim(regexp_replace(lower(translate(regexp_replace(normalize("customer_name", NFD),
+	'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]', '', 'g'), 'đĐ', 'dD')),
+	'[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+', ' ', 'g'), ' '), '')
 WHERE "customer_name" IS NOT NULL;--> statement-breakpoint
 ALTER TABLE "orders" ALTER COLUMN "order_date" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "orders" ALTER COLUMN "daily_number" SET NOT NULL;--> statement-breakpoint

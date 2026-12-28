@@ -23,6 +23,12 @@ const NAMES: (string | null)[] = [
   'Võ Ưng Ơn',
   'chị Hà (bàn 3)',
   'O\'Neil',
+  // Dấu ngoài tiếng Việt và khoảng trắng Unicode: JS bỏ/gộp hết, SQL phải làm y hệt.
+  'Zoë\tJosé  Müller',
+  'Çağrı Øyvind',
+  'Bé\u00A0Na',
+  '\u3000Mai\u2003Anh\uFEFF',
+  'İnci Ñuñez',
   '   ',
   '',
   null,
