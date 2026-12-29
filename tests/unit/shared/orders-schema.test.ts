@@ -3,11 +3,12 @@ import { boardQuerySchema, cancelOrderSchema, markPaidSchema, statusChangeSchema
 
 describe('owner order input validation', () => {
   it('defaults the board page size and coerces an HTTP query limit', () => {
-    expect(boardQuerySchema.parse({ tab: 'new' })).toEqual({ tab: 'new', limit: 30 })
+    expect(boardQuerySchema.parse({ tab: 'new' })).toEqual({ tab: 'new', limit: 30, sort: 'oldest' })
     expect(boardQuerySchema.parse({ tab: 'other', limit: '100' }).limit).toBe(100)
+    expect(boardQuerySchema.parse({ tab: 'ready', sort: 'newest' }).sort).toBe('newest')
   })
 
-  it.each([{ tab: 'bad' }, { tab: 'new', limit: 0 }, { tab: 'new', limit: 101 }, { tab: 'new', limit: 1.5 }, { tab: 'new', cursor: '' }])('rejects invalid board query %j', (input) => {
+  it.each([{ tab: 'bad' }, { tab: 'new', limit: 0 }, { tab: 'new', limit: 101 }, { tab: 'new', limit: 1.5 }, { tab: 'new', cursor: '' }, { tab: 'ready', sort: 'latest' }])('rejects invalid board query %j', (input) => {
     expect(boardQuerySchema.safeParse(input).success).toBe(false)
   })
 

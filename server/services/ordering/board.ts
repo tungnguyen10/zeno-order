@@ -156,7 +156,7 @@ async function flagsFor(db: DbOrTx, scope: { orgId: string, storeId: string }, r
 export async function listBoard(
   db: DbOrTx,
   ctx: StoreContext,
-  input: { tab: BoardTab, cursor?: string, limit?: number },
+  input: { tab: BoardTab, cursor?: string, limit?: number, sort?: 'oldest' | 'newest' },
 ): Promise<BoardResponse> {
   const scope = { orgId: ctx.orgId, storeId: ctx.storeId }
   const limit = input.limit ?? PAGE_SIZE
@@ -167,7 +167,7 @@ export async function listBoard(
   const [rows, counts, newOrderIds, preparingOrderIds, readyOrderIds, guestCancels, tableRequests] = await Promise.all([
     listOrders(db, scope, {
       statuses: TAB_STATUSES[input.tab],
-      direction: input.tab === 'other' ? 'desc' : 'asc',
+      direction: input.tab === 'other' || input.sort === 'newest' ? 'desc' : 'asc',
       limit,
       cursor,
     }),

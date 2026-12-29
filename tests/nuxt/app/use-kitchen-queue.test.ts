@@ -56,6 +56,21 @@ describe('useKitchenQueue', () => {
     expect(kitchen.orders.value.map(o => o.id)).toEqual(['a'])
   })
 
+  it('still shows a just-finished order in "Xong" when more than a page of done orders wait for hand-over', async () => {
+    const waitingHandOver = Array.from({ length: 35 }, (_, i) => order(`r${i}`, 'READY', 120 - i))
+    server.current = fakeBoardServer([...waitingHandOver, order('b', 'PREPARING', 12)])
+    const kitchen = useKitchenQueue(ref('s1'))
+    await kitchen.reload()
+    await kitchen.advance(kitchen.preparing.value.find(o => o.id === 'b')!, 'READY')
+    const done = kitchen.done.value.map(o => o.id)
+    expect(done).toContain('b')
+    expect(done).toHaveLength(30)
+    // Mới nhất được lấy, nhưng vẫn hiện chờ lâu nhất trước; đơn cũ nhất ngoài trang thì xem ở trang Đơn hàng.
+    expect(done.at(-1)).toBe('b')
+    expect(done).not.toContain('r0')
+    expect(kitchen.hasMore.value).toBe(true)
+  })
+
   it('calls the number of a done pick-up order again', async () => {
     const kitchen = useKitchenQueue(ref('s1'))
     await kitchen.reload()

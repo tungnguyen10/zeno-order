@@ -10,7 +10,9 @@ import { cupKey } from '~/utils/order-board'
 export function useKitchenQueue(storeId: Ref<string | null>) {
   const fresh = useOrderBoard(storeId)
   const doing = useOrderBoard(storeId)
-  const ready = useOrderBoard(storeId)
+  // Cột "Xong" lấy các đơn mới nhất: quầy còn nhiều đơn chưa giao thì đơn vừa xong vẫn hiện (như TV bếp), đơn cũ hơn
+  // vẫn tính trong số đếm và xem ở trang Đơn hàng.
+  const ready = useOrderBoard(storeId, { sort: 'newest' })
   fresh.tab.value = 'new'
   doing.tab.value = 'doing'
   ready.tab.value = 'ready'

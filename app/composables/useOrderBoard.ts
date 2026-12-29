@@ -10,7 +10,8 @@ const MAX_REFRESH = 100
 const CALL_COOLDOWN_MS = 5000
 const CALL_RATE_LIMITED_LOCK_MS = 60_000
 
-export function useOrderBoard(storeId: Ref<string | null>) {
+/** `sort: 'newest'`: lấy các đơn mới nhất trước (cột "Xong" của bếp); mặc định chờ lâu nhất trước. */
+export function useOrderBoard(storeId: Ref<string | null>, options: { sort?: 'oldest' | 'newest' } = {}) {
   const api = useApi()
   const toast = useToast()
 
@@ -45,6 +46,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
   const scope = () => `${storeId.value}:${tab.value}`
 
   const base = () => `/api/stores/${storeId.value}/orders`
+  const sort = options.sort === 'newest' ? { sort: 'newest' as const } : {}
 
   function invalidatePage() {
     pageSequence++
@@ -98,7 +100,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     orders.value = []
     nextCursor.value = null
     try {
-      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, limit: PAGE } })
+      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, limit: PAGE, ...sort } })
       if (mine === version && context === scope()) applyResponse(res)
     }
     catch (err) {
@@ -118,7 +120,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     const context = scope()
     try {
       const limit = Math.min(MAX_REFRESH, Math.max(PAGE, orders.value.length))
-      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, limit } })
+      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, limit, ...sort } })
       if (mine === version && sequence === refreshSequence && context === scope()) applyResponse(res)
     }
     catch {
@@ -136,7 +138,7 @@ export function useOrderBoard(storeId: Ref<string | null>) {
     const page = ++pageSequence
     loadingMore.value = true
     try {
-      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, cursor: nextCursor.value, limit: PAGE } })
+      const res = await api<BoardResponse>(base(), { query: { tab: tab.value, cursor: nextCursor.value, limit: PAGE, ...sort } })
       if (mine !== version || context !== scope() || page !== pageSequence) return
       orders.value = mergePage(orders.value, res.orders)
       nextCursor.value = res.nextCursor
