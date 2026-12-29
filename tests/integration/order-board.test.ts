@@ -120,6 +120,21 @@ describe('listBoard tabs', () => {
     expect((await listBoard(getDb(), ctxOf(a), { tab: 'other' })).orders.map(o => o.id)).toEqual([doneNew.id, doneOld.id])
   })
 
+  it('pages "ready" newest-first on request, so the kitchen\'s "Xong" lane keeps an order that just finished', async () => {
+    const a = await createTenant('newest')
+    const rows = []
+    for (let i = 0; i < 4; i++) {
+      rows.push(await createOrderRow(a.store, { status: i % 2 ? 'DELIVERING' : 'READY', createdAt: new Date(Date.UTC(2026, 10, 1, 1 + i)) }))
+    }
+    const ids = rows.map(row => row.id)
+    expect((await listBoard(getDb(), ctxOf(a), { tab: 'ready', limit: 2 })).orders.map(o => o.id)).toEqual(ids.slice(0, 2))
+    const first = await listBoard(getDb(), ctxOf(a), { tab: 'ready', limit: 2, sort: 'newest' })
+    expect(first.orders.map(o => o.id)).toEqual([ids[3], ids[2]])
+    const second = await listBoard(getDb(), ctxOf(a), { tab: 'ready', limit: 2, sort: 'newest', cursor: first.nextCursor! })
+    expect(second.orders.map(o => o.id)).toEqual([ids[1], ids[0]])
+    expect(second.nextCursor).toBeNull()
+  })
+
   it('never returns another store\'s orders', async () => {
     const a = await createTenant('iso-a')
     const b = await createTenant('iso-b')

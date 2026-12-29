@@ -29,7 +29,7 @@ export function fakeBoardServer(initial: BoardOrder[]) {
 
   const calls: string[] = []
 
-  const api = vi.fn(async (url: string, options: { method?: string, query?: { tab?: BoardTab }, body?: Record<string, unknown> } = {}) => {
+  const api = vi.fn(async (url: string, options: { method?: string, query?: { tab?: BoardTab, limit?: number, sort?: 'oldest' | 'newest' }, body?: Record<string, unknown> } = {}) => {
     if (options.method === 'POST' && url.endsWith('/call')) {
       const id = url.split('/').at(-2)!
       const row = rows.find(item => item.id === id)!
@@ -57,9 +57,13 @@ export function fakeBoardServer(initial: BoardOrder[]) {
     const tab = options.query!.tab!
     const counts = emptyCounts()
     for (const key of Object.keys(counts) as BoardTab[]) counts[key] = rows.filter(row => TAB_STATUSES[key].includes(row.status)).length
+    // Như server: `limit` cắt trang, `sort: 'newest'` lấy đơn mới nhất trước (không có thì giữ thứ tự đã cho).
+    let matching = rows.filter(row => TAB_STATUSES[tab].includes(row.status))
+    if (options.query?.sort === 'newest') matching = [...matching].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    const limit = options.query?.limit ?? matching.length
     const res: BoardResponse = {
-      orders: rows.filter(row => TAB_STATUSES[tab].includes(row.status)).map(row => ({ ...row })),
-      nextCursor: null, counts, newOrderIds: [], preparingOrderIds: rows.filter(row => row.status === 'PREPARING').map(row => row.id), guestCancels: [], serverTime: new Date().toISOString(),
+      orders: matching.slice(0, limit).map(row => ({ ...row })),
+      nextCursor: matching.length > limit ? 'more' : null, counts, newOrderIds: [], preparingOrderIds: rows.filter(row => row.status === 'PREPARING').map(row => row.id), guestCancels: [], serverTime: new Date().toISOString(),
     }
     return res
   })

@@ -8,6 +8,11 @@ export const boardQuerySchema = z.object({
   tab: z.enum(BOARD_TABS),
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(BOARD_PAGE_SIZE),
+  /**
+   * Thứ tự lấy trang (tab `other` luôn mới nhất trước). `newest`: cột "Xong" của bếp lấy các đơn mới xong nhất, để đơn vừa
+   * xong không rơi ra ngoài trang đầu khi quầy còn nhiều đơn chưa giao.
+   */
+  sort: z.enum(['oldest', 'newest']).default('oldest'),
 })
 export type BoardQuery = z.output<typeof boardQuerySchema>
 
