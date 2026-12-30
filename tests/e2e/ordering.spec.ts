@@ -6,9 +6,10 @@ import { openStore, seedCartJson, seedMenu, type SeededMenu } from '../support/c
 import { createTenant } from '../support/fixtures'
 import { createOrderRow } from '../support/order-fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
+import { projectTag } from './support/owner'
 
 async function seed(testInfo: TestInfo) {
-  const tenant = await createTenant(`ord${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`)
+  const tenant = await createTenant(`ord${projectTag(testInfo)}`)
   await openStore(tenant.store.id, { deliveryEnabled: true })
   return { store: tenant.store, menu: await seedMenu(tenant.store) }
 }

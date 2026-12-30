@@ -3,8 +3,16 @@ import { expect, type Page, type TestInfo } from '@playwright/test'
 
 export const E2E_PASSWORD = 'E2e-Password-123'
 
+/**
+ * One letter per Playwright project, so ids made at the same millisecond by projects running in parallel CI jobs
+ * (they share the test Auth) never collide.
+ */
+export function projectTag(testInfo: TestInfo): string {
+  return ({ 'mobile-safari': 's', 'desktop-chrome': 'd' } as Record<string, string>)[testInfo.project.name] ?? 'c'
+}
+
 export function uniqueStamp(testInfo: TestInfo): string {
-  return `${Date.now().toString(36)}${randomUUID().slice(0, 8)}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`
+  return `${Date.now().toString(36)}${randomUUID().slice(0, 8)}${projectTag(testInfo)}`
 }
 
 /**

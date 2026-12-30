@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { expectNoHorizontalOverflow } from './support/layout'
-import { E2E_STORE_CODE } from './support/owner'
+import { E2E_STORE_CODE, projectTag } from './support/owner'
 
 const PASSWORD = 'E2e-Password-123'
 
@@ -25,7 +25,7 @@ async function expectHitArea(locator: Locator) {
 }
 
 function uniqueStamp(testInfo: TestInfo, tag = ''): string {
-  return `${Date.now().toString(36)}${tag}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`
+  return `${Date.now().toString(36)}${tag}${projectTag(testInfo)}`
 }
 
 /** Client-side navigation, so in-memory Nuxt state survives (unlike page.goto). */
@@ -61,7 +61,7 @@ test('visitor is redirected to login with a return path', async ({ page }) => {
 
 test('owner signs up, onboards, edits settings, survives reload and signs out', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 740 })
-  const stamp = `${Date.now().toString(36)}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`
+  const stamp = `${Date.now().toString(36)}${projectTag(testInfo)}`
   const email = `e2e+ci${process.env.GITHUB_RUN_ID ?? 'local'}-${stamp}@example.com`
   const slug = `e2e-${stamp}`
 
