@@ -10,7 +10,7 @@ import { DISPLAY_LINK_LIMIT } from '../../shared/schemas/displays'
 import { AppError } from '../../server/utils/errors'
 import { resetDb } from '../support/db'
 import { createTable, createTenant } from '../support/fixtures'
-import { createOrderItem, createOrderRow } from '../support/order-fixtures'
+import { createOrderItem, createOrderRow, createOrderRows } from '../support/order-fixtures'
 
 type Tenant = Awaited<ReturnType<typeof createTenant>>
 let tenant: Tenant
@@ -110,8 +110,7 @@ describe('TV links', () => {
 
   it('the kitchen TV still shows a new order when more than a lane of forgotten orders piles up, oldest first on screen', async () => {
     const link = await createDisplayLink(getDb(), ctxOf(), { kind: 'KITCHEN' }, BASE)
-    const forgotten: string[] = []
-    for (let i = 0; i < 61; i++) forgotten.push((await createOrderRow(tenant.store, { status: 'PREPARING', createdAt: new Date(Date.now() - (3 * 24 * 60 - i) * 60_000) })).id)
+    const forgotten = (await createOrderRows(tenant.store, Array.from({ length: 61 }, (_, i) => ({ status: 'PREPARING' as const, createdAt: new Date(Date.now() - (3 * 24 * 60 - i) * 60_000) })))).map(row => row.id)
     const fresh = await createOrderRow(tenant.store, { status: 'NEW' })
 
     const live = await getDisplayLive(getDb(), tokenOf(link.url))
@@ -119,7 +118,6 @@ describe('TV links', () => {
     expect(live.waiting.map(o => o.id)).toEqual([fresh.id])
     expect(live.preparing).toHaveLength(59)
     expect(live.preparing.map(o => o.id)).toEqual(forgotten.slice(2))
-    // 62 orders one after another: ~30 s from a CI runner to Neon.
   }, 120_000)
 
   it('the menu TV gets dine-in orders by table: ready first, no items, no names', async () => {

@@ -6,7 +6,7 @@ import { closeDb, getDb } from '../../server/db/client'
 import { orders, storeDailyCounters, stores } from '../../server/db/schema'
 import { createOrder, type CreateOrderDeps } from '../../server/services/ordering/create-order'
 import { allocateOrderNumber } from '../../server/services/ordering/daily-number'
-import { openStore, pickupBody, seedMenu, type SeededMenu } from '../support/checkout-fixtures'
+import { insertRawOrder, insertRawOrders, openStore, pickupBody, seedMenu, type SeededMenu } from '../support/checkout-fixtures'
 import { resetDb } from '../support/db'
 import { createStore, createTenant } from '../support/fixtures'
 
@@ -170,3 +170,20 @@ describe('E4 — order numbers with a store code', () => {
   })
 })
 
+// Hàm tạo nhiều đơn một lần trong test phải đánh số y như tạo từng đơn, nếu không các test dùng nó kiểm tra sai thứ.
+describe('test fixture insertRawOrders', () => {
+  it('takes consecutive numbers from the store counter, in list order, like insertRawOrder one by one', async () => {
+    await getDb().update(stores).set({ code: 'Q7' }).where(eq(stores.id, tenant.store.id))
+    const first = await insertRawOrder(tenant.store)
+    const batch = await insertRawOrders(tenant.store, [{ customerName: 'A' }, { customerName: 'B' }, { customerName: 'C' }])
+    const after = await insertRawOrder(tenant.store)
+    const date = first.orderNumber.slice(3, 9)
+    expect(batch.map(row => row.customerName)).toEqual(['A', 'B', 'C'])
+    expect([first, ...batch, after].map(row => row.orderNumber)).toEqual([1, 2, 3, 4, 5].map(n => `Q7-${date}-000${n}`))
+    expect(batch.every(row => row.orderDate === first.orderDate)).toBe(true)
+    const [counter] = await getDb().select({ lastNumber: storeDailyCounters.lastNumber }).from(storeDailyCounters)
+      .where(and(eq(storeDailyCounters.storeId, tenant.store.id), eq(storeDailyCounters.orderDate, first.orderDate)))
+    expect(counter?.lastNumber).toBe(5)
+    expect(await insertRawOrders(tenant.store, [])).toEqual([])
+  })
+})

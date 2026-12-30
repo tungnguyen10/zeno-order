@@ -11,7 +11,7 @@ import { changeOrderStatus } from '../../server/services/ordering/change-status'
 import { ACTIVE_ORDER_MAX_AGE_MS } from '../../server/services/ordering/constants'
 import { resetDb } from '../support/db'
 import { addStaff, createTenant } from '../support/fixtures'
-import { createOrderItem, createOrderRow, createPaymentRow } from '../support/order-fixtures'
+import { createOrderItem, createOrderRow, createOrderRows, createPaymentRow } from '../support/order-fixtures'
 
 type Tenant = Awaited<ReturnType<typeof createTenant>>
 const ctxOf = (tenant: Tenant, role: 'OWNER' | 'STAFF' = 'OWNER', userId = tenant.owner.userId): StoreContext => ({
@@ -80,12 +80,11 @@ describe('listBoard tabs', () => {
   it('puts an order that just became ready first, even when 100 newer orders sit ready and unclosed', async () => {
     const a = await createTenant('ready-recent')
     const older = await createOrderRow(a.store, { status: 'NEW', createdAt: new Date(Date.now() - 3 * 3_600_000) })
-    for (let i = 0; i < 100; i++) await createOrderRow(a.store, { status: 'READY', createdAt: new Date(Date.now() - (120 - i) * 60_000) })
+    await createOrderRows(a.store, Array.from({ length: 100 }, (_, i) => ({ status: 'READY' as const, createdAt: new Date(Date.now() - (120 - i) * 60_000) })))
     await changeOrderStatus(getDb(), ctxOf(a), { orderId: older.id, expectedStatus: 'NEW', nextStatus: 'READY' })
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
     expect(board.readyOrderIds).toHaveLength(100)
     expect(board.readyOrderIds[0]).toBe(older.id)
-    // 100+ orders one after another: ~30 s from a CI runner to Neon.
   }, 120_000)
 
   it('keeps id lists newest-first within 12 hours, so forgotten orders never crowd out a new one', async () => {
@@ -95,8 +94,7 @@ describe('listBoard tabs', () => {
     await createOrderRow(a.store, { status: 'NEW', createdAt: stale })
     await createOrderRow(a.store, { status: 'READY', createdAt: stale })
     // 100 đơn đang làm trong 12 giờ qua, rồi một đơn mới hơn: đơn mới phải có mặt, đơn cũ nhất trong 12 giờ rơi ra.
-    const recent: string[] = []
-    for (let i = 0; i < 100; i++) recent.push((await createOrderRow(a.store, { status: 'PREPARING', createdAt: new Date(Date.now() - (200 - i) * 60_000) })).id)
+    const recent = (await createOrderRows(a.store, Array.from({ length: 100 }, (_, i) => ({ status: 'PREPARING' as const, createdAt: new Date(Date.now() - (200 - i) * 60_000) })))).map(row => row.id)
     const newest = await createOrderRow(a.store, { status: 'PREPARING' })
 
     const board = await listBoard(getDb(), ctxOf(a), { tab: 'new' })
@@ -190,7 +188,7 @@ describe('listBoard pagination', () => {
   it('pages through 35 orders sharing one created_at without duplicates or gaps', async () => {
     const a = await createTenant('page')
     const sameInstant = new Date('2026-11-01T03:00:00.000Z')
-    for (let i = 0; i < 35; i++) await createOrderRow(a.store, { status: 'NEW', createdAt: sameInstant })
+    await createOrderRows(a.store, Array.from({ length: 35 }, () => ({ status: 'NEW' as const, createdAt: sameInstant })))
 
     const seen: string[] = []
     let cursor: string | undefined
