@@ -3,12 +3,12 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '../../../server/db/client'
 import { orderEvents, stores } from '../../../server/db/schema'
 import { createOrderItem, createOrderRow } from '../../support/order-fixtures'
-import { E2E_STORE_CODE } from './owner'
+import { E2E_STORE_CODE, projectTag } from './owner'
 
 export const PASSWORD = 'E2e-Password-123'
 
 export const stampOf = (testInfo: TestInfo, tag = '') =>
-  `${Date.now().toString(36)}${tag}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`
+  `${Date.now().toString(36)}${tag}${projectTag(testInfo)}`
 
 export async function signUpAndOnboard(page: Page, opts: { name: string, email: string, storeName: string, slug: string }) {
   await page.goto('/signup')

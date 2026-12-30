@@ -6,9 +6,10 @@ import { orders } from '../../server/db/schema'
 import { deliveryBody, openStore, pickupBody, seedCartJson, seedMenu, teaItem } from '../support/checkout-fixtures'
 import { createTenant } from '../support/fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
+import { projectTag } from './support/owner'
 
 async function seed(testInfo: TestInfo, opts: { code?: string } = {}) {
-  const tenant = await createTenant(`trk${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}`, opts)
+  const tenant = await createTenant(`trk${projectTag(testInfo)}`, opts)
   await openStore(tenant.store.id, { deliveryEnabled: true })
   return { store: tenant.store, menu: await seedMenu(tenant.store) }
 }

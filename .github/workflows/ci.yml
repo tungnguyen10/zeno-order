@@ -7,6 +7,8 @@ name: CI
 #   WebSocket bridge for the Neon driver) and an S3 mock, so they no longer need a Neon branch each;
 # - one small Neon job per run still proves the migrations, schema check and the Neon-specific behaviour
 #   (payment burst concurrency, NBSP-aware name search) on the real provider;
+# - browser tests run one job per Playwright project, in parallel (PRs: mobile-chrome only); the shared test-Auth
+#   users of the run are deleted once, by `browser-auth-cleanup`, after every browser job has finished;
 # - the full suite still runs on Neon every night and on demand (workflow_dispatch, full_neon);
 # - docs-only changes run `checks` (unit tests read docs/go-live-checklist.md) and skip the DB jobs.
 
@@ -84,22 +86,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - slot: integration-1
-            project: integration
-            shard: 1/2
-          - slot: integration-2
-            project: integration
-            shard: 2/2
-          - slot: api
-            project: api
-            shard: 1/1
-          - slot: hardening
-            project: hardening
-            shard: 1/1
-          - slot: browser
-            project: browser
-            shard: 1/1
+        # Browser slots: one Playwright project each (`browsers` = what to install). PRs check mobile-chrome only;
+        # develop, nightly and manual runs check all three in parallel.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"slot":"integration-1","project":"integration","shard":"1/2"},{"slot":"integration-2","project":"integration","shard":"2/2"},{"slot":"api","project":"api","shard":"1/1"},{"slot":"hardening","project":"hardening","shard":"1/1"},{"slot":"browser-mobile-chrome","project":"browser","pw":"mobile-chrome","browsers":"chromium"}]' || '[{"slot":"integration-1","project":"integration","shard":"1/2"},{"slot":"integration-2","project":"integration","shard":"2/2"},{"slot":"api","project":"api","shard":"1/1"},{"slot":"hardening","project":"hardening","shard":"1/1"},{"slot":"browser-mobile-chrome","project":"browser","pw":"mobile-chrome","browsers":"chromium"},{"slot":"browser-desktop-chrome","project":"browser","pw":"desktop-chrome","browsers":"chromium"},{"slot":"browser-mobile-safari","project":"browser","pw":"mobile-safari","browsers":"webkit"}]') }}
     services:
       postgres:
         # Same major/minor and locale provider as the Neon project (PG 18.7, builtin C.UTF-8), so regex
@@ -130,17 +119,16 @@ jobs:
       CI_PG_WS_PORT: '54330'
       DATABASE_URL: postgresql://zeno:zeno@127.0.0.1:5432/zeno_test
       DATABASE_URL_UNPOOLED: postgresql://zeno:zeno@127.0.0.1:5432/zeno_test
-      # A label for the test guards (never "production"); there is no Neon branch behind it.
-      NEON_BRANCH: ci-${{ github.run_id }}-${{ matrix.slot }}
-      CI_BRANCH: ci-${{ github.run_id }}-${{ matrix.slot }}
+      # A label for the test guards (never "production"); there is no Neon branch behind it. Every browser slot uses
+      # `ci-<run>-browser`, the only label the test-Auth scope accepts; each still has its own Postgres container.
+      NEON_BRANCH: ci-${{ github.run_id }}-${{ matrix.project == 'browser' && 'browser' || matrix.slot }}
+      CI_BRANCH: ci-${{ github.run_id }}-${{ matrix.project == 'browser' && 'browser' || matrix.slot }}
       CI_TEST_AUTH_BRANCH: test
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL_S3: http://127.0.0.1:9090
       AWS_ACCESS_KEY_ID: ci-local
       AWS_SECRET_ACCESS_KEY: ci-local-secret
-      APP_BASE_URL: ${{ matrix.slot == 'browser' && 'https://localhost:3100' || 'http://localhost:3100' }}
-      # PRs check one browser project; develop, nightly and manual runs check all three.
-      BROWSER_PROJECTS: ${{ github.event_name == 'pull_request' && '--project=mobile-chrome' || '' }}
+      APP_BASE_URL: ${{ matrix.project == 'browser' && 'https://localhost:3100' || 'http://localhost:3100' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -168,7 +156,7 @@ jobs:
           NODE_OPTIONS: --import ${{ github.workspace }}/scripts/ci-local-pg/preload.mjs
         run: node scripts/migrate-proxied.mjs
       - name: Create local TLS certificate for Secure browser cookies
-        if: matrix.slot == 'browser'
+        if: matrix.project == 'browser'
         run: |
           mkdir -p .cache/ci-tls
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout .cache/ci-tls/key.pem -out .cache/ci-tls/cert.pem 2>/dev/null
@@ -176,41 +164,35 @@ jobs:
           echo 'CI_BROWSER_TLS=1' >> "$GITHUB_ENV"
       - name: Bind designated non-production test Auth for browser journeys
         id: testauth
-        if: matrix.slot == 'browser'
+        if: matrix.project == 'browser'
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
         run: node scripts/shared-ci-auth.mjs bind
-      - if: matrix.slot == 'hardening' || matrix.slot == 'browser'
+      - if: matrix.slot == 'hardening' || matrix.project == 'browser'
         id: hardeningbuild
         run: npm run build:hardening
-      - if: matrix.slot != 'browser'
+      - if: matrix.project != 'browser'
         env:
           NODE_OPTIONS: --import ${{ github.workspace }}/scripts/ci-local-pg/preload.mjs
         run: npx vitest run --project ${{ matrix.project }} --shard=${{ matrix.shard }}
-      - if: matrix.slot == 'browser'
+      - if: matrix.project == 'browser'
         id: browsers
-        run: npx playwright install --with-deps chromium webkit
-      - if: matrix.slot == 'browser'
+        run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - if: matrix.project == 'browser'
         env:
           NODE_OPTIONS: --import ${{ github.workspace }}/scripts/ci-local-pg/preload.mjs
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/hardening
-        run: npm run test:e2e:hardening -- --output=test-results/hardening
+        run: npm run test:e2e:hardening -- --project=${{ matrix.pw }} --output=test-results/hardening
       - name: Production browser journeys
         # Run both browser gates even if the first suite fails; neither failure is ignored.
-        if: ${{ !cancelled() && matrix.slot == 'browser' && steps.testauth.outcome == 'success' && steps.hardeningbuild.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.project == 'browser' && steps.testauth.outcome == 'success' && steps.hardeningbuild.outcome == 'success' && steps.browsers.outcome == 'success' }}
         env:
           NODE_OPTIONS: --import ${{ github.workspace }}/scripts/ci-local-pg/preload.mjs
           INVITE_REQUIRE_VERIFIED_EMAIL: 'false'
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production
-        run: npx playwright test --config playwright.production.config.ts $BROWSER_PROJECTS --output=test-results/production
-      - name: Clean only this run's synthetic test Auth users
-        if: always() && matrix.slot == 'browser' && steps.testauth.outcome == 'success'
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
-        run: node scripts/shared-ci-auth.mjs cleanup
-      - if: always() && (matrix.slot == 'hardening' || matrix.slot == 'browser')
+        run: npx playwright test --config playwright.production.config.ts --project=${{ matrix.pw }} --output=test-results/production
+      - if: always() && (matrix.slot == 'hardening' || matrix.project == 'browser')
         uses: actions/upload-artifact@v4
         with:
           name: ci-${{ matrix.slot }}-reports
@@ -218,6 +200,30 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+
+  # The browser slots share the test Auth and one run-scoped email prefix, so a slot cleaning up on its own could delete
+  # users another slot is still using. Clean once, after all of them.
+  browser-auth-cleanup:
+    runs-on: ubuntu-latest
+    needs: local
+    if: always() && needs.local.result != 'skipped'
+    env:
+      ZENO_TEST_DB: '1'
+      NEON_BRANCH: ci-${{ github.run_id }}-browser
+      CI_BRANCH: ci-${{ github.run_id }}-browser
+      CI_TEST_AUTH_BRANCH: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Clean only this run's synthetic test Auth users
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+        run: node scripts/shared-ci-auth.mjs cleanup
 
   # The real provider. Every run: migrations, schema check and the Neon-sensitive tests on one branch.
   # Nightly / full_neon: the whole integration, API and hardening suites on Neon too, as before.

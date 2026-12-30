@@ -6,7 +6,7 @@ import { matchTransaction } from '../../server/services/payments/match-transacti
 import { recordBankTransaction } from '../../server/services/payments/record-bank-transaction'
 import { bankTxInput, bodyOf, createAwaitingOrder, createPaymentSetup, sepayPayload, signSepayBody, type PaymentSetup } from '../support/webhook-fixtures'
 import { expectNoHorizontalOverflow } from './support/layout'
-import { E2E_STORE_CODE } from './support/owner'
+import { E2E_STORE_CODE, projectTag } from './support/owner'
 
 const PASSWORD = 'E2e-Password-123'
 const db = () => getDb()
@@ -16,7 +16,7 @@ test.afterAll(async () => {
 })
 
 async function signUpAndOnboard(page: Page, testInfo: TestInfo) {
-  const stamp = `${Date.now().toString(36)}${testInfo.project.name === 'mobile-safari' ? 's' : 'c'}pw`
+  const stamp = `${Date.now().toString(36)}${projectTag(testInfo)}pw`
   const slug = `e2e-${stamp}`
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/signup')
