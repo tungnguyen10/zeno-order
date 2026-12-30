@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv, stripVTControlCharacters } from 'node:util'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 
 const SENSITIVE_LINE = /secret|token|password|authorization|credential|api.?key/i
 
@@ -45,6 +45,23 @@ export function neon(args, json = true) {
   const result = spawnSync('npx', ['-y', 'neon@8.4.1', ...args, '--project-id', process.env.NEON_PROJECT_ID, ...(json ? ['--output', 'json'] : [])], { encoding: 'utf8', maxBuffer: 5_000_000, timeout: 120_000 })
   if (result.error || result.status !== 0) throw new Error('Neon operation failed', { cause: { exitCode: result.status, diagnostic: safeNeonDiagnostic(result.stderr) } })
   return json ? JSON.parse(result.stdout) : result.stdout
+}
+/** Same as `neon(args, false)` without blocking, so independent CLI calls (one per Auth user) can overlap. */
+export function neonAsync(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('npx', ['-y', 'neon@8.4.1', ...args, '--project-id', process.env.NEON_PROJECT_ID], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-20_000) })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 120_000)
+    child.on('error', (error) => { clearTimeout(timer); reject(new Error('Neon operation failed', { cause: { exitCode: null, diagnostic: safeNeonDiagnostic(error.message) } })) })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolve(stdout)
+      else reject(new Error('Neon operation failed', { cause: { exitCode: code, diagnostic: safeNeonDiagnostic(stderr) } }))
+    })
+  })
 }
 const identity = (value) => {
   const url = new URL(value)

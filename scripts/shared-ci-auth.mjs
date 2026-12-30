@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { Client } from '@neondatabase/serverless'
-import { attestBranch, neon } from './lib/branch-attestation.mjs'
+import { attestBranch, neon, neonAsync } from './lib/branch-attestation.mjs'
 import { assertCiAuthScope, selectCiAuthEnv } from './lib/ci-auth-scope.mjs'
+
+const CLEANUP_CONCURRENCY = 8
 
 async function runUsers(source, prefix) {
   const client = new Client(source.DATABASE_URL_UNPOOLED || source.DATABASE_URL)
@@ -28,11 +30,24 @@ try {
   const source = attestBranch(scope.branch)
   if (mode === 'cleanup') {
     const ids = await runUsers(source, scope.prefix)
-    for (const id of ids) neon(['neon-auth', 'user', 'delete', id, '--branch', scope.branch], false)
+    // One CLI call per user took ~5 s each, ~10 min per run; a few at a time keeps well under the API rate limit.
+    const queue = [...ids]
+    const failures = []
+    await Promise.all(Array.from({ length: Math.min(CLEANUP_CONCURRENCY, queue.length) }, async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        await neonAsync(['neon-auth', 'user', 'delete', id, '--branch', scope.branch]).catch(error => failures.push(error))
+      }
+    }))
+    if (failures.length) throw new Error(`Could not delete ${failures.length} of ${ids.length} run-scoped test Auth users`, { cause: failures[0].cause })
     console.log(`Cleaned ${ids.length} run-scoped test Auth users`)
   }
   else {
-    attestBranch(process.env.CI_BRANCH, process.env.DATABASE_URL)
+    if (process.env.ZENO_CI_LOCAL_PG === '1') {
+      // The app database is the job's own Postgres container: being on localhost is the isolation proof.
+      const { hostname } = new URL(process.env.DATABASE_URL ?? 'postgres://invalid')
+      if (!['127.0.0.1', 'localhost'].includes(hostname)) throw new Error('Local CI database must be on localhost')
+    }
+    else attestBranch(process.env.CI_BRANCH, process.env.DATABASE_URL)
     const local = neon(['neon-auth', 'domain', 'allow-localhost', 'get', '--branch', scope.branch])
     const email = neon(['neon-auth', 'config', 'email-password', 'get', '--branch', scope.branch])
     const webhook = neon(['neon-auth', 'config', 'webhook', 'get', '--branch', scope.branch])
