@@ -3,17 +3,27 @@ import { getDb } from '../../server/db/client'
 import type { orders} from '../../server/db/schema';
 import { orderItems, orderPayments, storeInvitations } from '../../server/db/schema'
 import { generateToken, hashToken } from '../../server/utils/tokens'
-import { insertRawOrder } from './checkout-fixtures'
+import { insertRawOrder, insertRawOrders } from './checkout-fixtures'
 
 type Scope = { id: string, orgId: string }
 type OrderScope = { id: string, orgId: string, storeId: string }
 
-/** Bọc `insertRawOrder` của PR3 và giữ `total = subtotal + delivery_fee` khi test chỉ truyền một phần số tiền. */
-export async function createOrderRow(store: Scope, overrides: Partial<typeof orders.$inferInsert> = {}) {
+/** Giữ `total = subtotal + delivery_fee` khi test chỉ truyền một phần số tiền. */
+function withTotals(overrides: Partial<typeof orders.$inferInsert>) {
   const deliveryFeeVnd = overrides.deliveryFeeVnd ?? 0
   const subtotalVnd = overrides.subtotalVnd ?? (overrides.totalVnd !== undefined ? overrides.totalVnd - deliveryFeeVnd : 50_000)
   const totalVnd = overrides.totalVnd ?? subtotalVnd + deliveryFeeVnd
-  return insertRawOrder(store, { ...overrides, subtotalVnd, deliveryFeeVnd, totalVnd })
+  return { ...overrides, subtotalVnd, deliveryFeeVnd, totalVnd }
+}
+
+/** Bọc `insertRawOrder` của PR3 và giữ `total = subtotal + delivery_fee` khi test chỉ truyền một phần số tiền. */
+export async function createOrderRow(store: Scope, overrides: Partial<typeof orders.$inferInsert> = {}) {
+  return insertRawOrder(store, withTotals(overrides))
+}
+
+/** Nhiều đơn trong một lần ghi (xem `insertRawOrders`); trả về theo đúng thứ tự `list`. */
+export async function createOrderRows(store: Scope, list: Partial<typeof orders.$inferInsert>[]) {
+  return insertRawOrders(store, list.map(withTotals))
 }
 
 let itemPosition = 0
